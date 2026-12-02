@@ -370,7 +370,7 @@ shadcn/ui のテーマトークンを CSS 変数として `src/index.css` に定
 | `ProgressBar` | 進捗バーと `n / m` | `done`, `total`, `complete?`（`--success` 表示）。`done` と `total` はデータ設計書 4.4 節の `countProgress` で求める | なし |
 | `ChecklistCard` | 一覧のカード | `checklist: Checklist` | なし（内部で `Link`） |
 | `ChecklistItemRow` | 詳細の項目行。サブ項目にも同じ部品を使う | `item: ChecklistItem \| ChecklistSubItem`, `checked: boolean \| "mixed"`, `childProgress?: { done, total }`（親だけ）, `dueState: "overdue" \| "today" \| "normal"` | `onToggle(checked)` |
-| `ItemEditorRow` | 編集の項目行（ハンドル、入力、メニュー、詳細開閉）。サブ項目にも同じ部品を使う | `item: ChecklistItemInput`, `depth: 0 \| 1`, `label`（「項目 3」「項目 3 のサブ項目 2」）, `menu: ("addChild" \| "indent" \| "outdent")[]`, `errors?`, `expanded` | `onChange(item)`, `onRemove()`, `onEnter()`, `onToggleExpand()`, `onMenu(action)` |
+| `ItemEditorRow` | 編集の項目行（ハンドル、入力、メニュー、詳細開閉）。サブ項目にも同じ部品を使う。行が編集するのは `children` 以外の欄で、親子の並びは画面の行の並びと段（`depth`）で持ち、保存時に `ChecklistItemInput.children` を組み立てる | `item: ChecklistSubItemInput`（項目とサブ項目に共通の欄。データ設計書 1.4 節）, `depth: 0 \| 1`, `label`（「項目 3」「項目 3 のサブ項目 2」）, `menu: ("addChild" \| "indent" \| "outdent")[]`, `errors?`, `expanded` | `onChange(item)`, `onRemove()`, `onEnter()`, `onToggleExpand()`, `onMenu(action)` |
 | `SortableList` | dnd-kit のラッパ。行は `children` として渡し、各行が `useSortable` でハンドルを持つ。項目の列と、親ごとのサブ項目の列で別々に使う（列をまたいだ移動はしない） | `ids: string[]`, `label`（読み上げの名詞。「項目」または「サブ項目」）, `children` | `onReorder(from, to)` |
 | `ConfirmDialog` | 確認ダイアログ | `open`, `title`, `message`, `confirmLabel`, `danger?`, `confirmInput?: string`（一致するまで確定不可） | `onConfirm`, `onCancel` |
 | `ActionMenu` | 「…」メニュー（ボトムシート／ドロップダウン） | `items: {label, icon, danger?, onSelect}[]` | なし |
