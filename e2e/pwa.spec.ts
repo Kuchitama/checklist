@@ -77,10 +77,12 @@ test("機内モード: サブ項目のチェックも通信なしで保存され
   const parent = page.getByRole("checkbox", { name: "機内持ち込み" });
   await page.getByRole("checkbox", { name: "上着" }).check();
   await page.getByRole("checkbox", { name: "充電器" }).check();
-  // 楽観更新の表示ではなく、DB の購読に反映された親の完了日時を待ってから再読み込みする
+  // 親のチェックと「すべて完了」は楽観更新でも出るので、DB の購読に反映された完了日時を待ってから再読み込みする。
+  // 親の完了日時は両方の子の保存が終わって初めて出る（子の完了日時の最大。データ設計書 4.4 節）
   await expect(parent).toBeChecked();
   await expect(page.getByText("すべて完了")).toBeVisible();
-  await expect(page.getByText(/^完了 /).first()).toBeVisible();
+  await expect(parent).toHaveAccessibleDescription(/完了 /);
+  await expect(page.getByText(/^完了 /)).toHaveCount(3);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "機内の荷物" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "上着" })).toBeChecked();
