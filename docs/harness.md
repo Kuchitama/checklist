@@ -59,6 +59,8 @@
 
 現在値（2026-10-25、M5 完了時点）: `pnpm verify` 約 25〜28 秒（手元、テスト 335 件）、`pnpm verify:e2e` 約 21 秒（手元、7 件）、CI の `verify` ジョブ約 80〜90 秒（`playwright install` と E2E を含む）。M5 の Issue 6 件で人の差し戻し 0 回、自動レビューの指摘 11 件（スレッド）+ 2 件（要約のみ）、誤検知 0。7 件の PR すべてを CLAUDE.md 5 章 7 の条件でエージェントがマージした。集計と学びは `docs/retrospective-m5.md`。
 
+現在値（2026-12-03、M6 完了時点）: `pnpm verify` 約 30 秒（手元、テスト 459 件）、`pnpm verify:e2e` 約 22 秒（手元、11 件）、CI の `verify` ジョブ約 85〜115 秒（`playwright install` と E2E を含む）。M6 の Issue 5 件で人の差し戻し 0 回、自動レビューの指摘 5 件（うち 2 件は設計の PR #92）、誤検知 0。設計の PR はオーナーの確認で、実装の 5 件は CLAUDE.md 5 章 7 の条件でエージェントがマージした。集計と学びは `docs/retrospective-m6.md`。
+
 ## 4. 完了条件（仕様書 12.2 節）と状態
 
 | 条件 | 状態 |
@@ -116,4 +118,5 @@
 - Playwright のブラウザをダウンロードできない環境（ネットワークが閉じた開発用コンテナなど）では、`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` に既存の Chromium のパスを渡して `pnpm verify:e2e` を実行する（`playwright.config.ts` の `launchOptions.executablePath`）。Playwright が想定するより古い版でも主要なシナリオは動くが、CI では `playwright install --with-deps chromium` で揃えた版を使う。
 - Vitest のフェイクタイマー（`vi.useFakeTimers()`）の下では、Dexie / fake-indexeddb を使う購読（`useLiveQuery`）が完了せずテストがタイムアウトする（2026-10-25、PR #59 で確認）。時間の境界（デバウンスの 149ms / 150ms など）は、DB を触らない純粋なフックや関数の単体テストでフェイクタイマーにより確かめ、画面のテストは実時間で挙動だけを確かめる。
 - ライブラリが `useEffect` でマウントする要素（dnd-kit の操作説明 `aria-describedby` など）は、描画直後の判定では結び付いていないことがある（2026-10-25、PR #70 で確認。全テストの並列実行で負荷が高いと失敗した）。`waitFor` で待つ。ファイル単体で通っても、`pnpm verify`（全件の並列実行）で確かめる。
+- E2E で保存の完了を待ってから再読み込みするときは、最後の書き込みの後にだけ現れる値を待つ（2026-12-03、PR #97 で確認）。楽観更新の表示（チェック、「すべて完了」）は保存前にも出る。完了日時でも、`.first()` や件数を指定しない一致は最初の書き込みで満たされる。待ちが効いていることは、その値を出さないように実装を壊して、待ちで失敗することで確かめる。
 - Copilot のレビューには quota があり、再依頼が「insufficient remaining quota」で実行されないことがある（2026-10-25、PR #76 で確認）。指摘にすべて対応して解決済みにしてあり、追加の push が指摘への対応だけなら、CI の緑で CLAUDE.md 5 章 7 の条件を満たすとみなしてマージしてよい。それ以外の変更を含む push なら人のレビューを待つ。
