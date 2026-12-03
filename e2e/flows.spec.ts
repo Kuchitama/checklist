@@ -52,11 +52,15 @@ test("US-4 / US-5: 手順書を書き出し、そのファイルを読み込む�
   expect(path).not.toBeNull();
   const exported = JSON.parse(await readFile(path as string, "utf8")) as {
     version: number;
-    checklist: { title: string; items: { title: string }[] };
+    checklist: { title: string; items: { title: string; children: unknown[] }[] };
   };
-  expect(exported.version).toBe(1);
+  // 書き出しは常に version 2（M6。データ設計書 5.1 節）。サブ項目のない項目も children: [] を持つ
+  expect(exported.version).toBe(2);
   expect(exported.checklist.title).toBe("引っ越し手順");
-  expect(exported.checklist.items.map((i) => i.title)).toEqual(["転出届", "電気の停止"]);
+  expect(exported.checklist.items.map((i) => [i.title, i.children])).toEqual([
+    ["転出届", []],
+    ["電気の停止", []],
+  ]);
 
   // 元のリストを削除してから読み込む（共有された側のブラウザを想定）
   await chooseAction(page, "削除");
