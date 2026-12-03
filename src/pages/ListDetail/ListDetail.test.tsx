@@ -10,7 +10,7 @@ import {
   resetChecklist,
   toggleItem,
 } from "@/domain/checklists";
-import { makeChecklist, makeItem } from "@/test/fixtures";
+import { makeChecklist, makeItem, makeWithSubItems } from "@/test/fixtures";
 import { renderApp } from "@/test/render";
 
 // 楽観更新の途中の状態を作るため、toggleItem だけ差し替えられるようにする（既定は本物を呼ぶ）
@@ -81,6 +81,15 @@ describe("ListDetail", () => {
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
     expect(screen.queryByText("すべて完了")).not.toBeInTheDocument();
+  });
+
+  it("サブ項目を持つリストの進捗は、子を持たない項目とサブ項目だけを数える（要件 FR-07）", async () => {
+    await db.checklists.put(makeWithSubItems("list"));
+
+    await openDetail();
+
+    expect(await screen.findByText("2 / 5")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
   });
 
   it("進捗の横に「編集」を出し、編集画面へのリンクにする", async () => {

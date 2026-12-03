@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
 import { searchChecklists } from "@/domain/checklists";
 import type { ChecklistItem } from "@/domain/types";
-import { makeChecklist } from "@/test/fixtures";
+import { makeChecklist, makeWithSubItems } from "@/test/fixtures";
 import { renderApp, renderWithRouter } from "@/test/render";
 import { ListIndex } from "./ListIndex";
 
@@ -22,6 +22,7 @@ const item = (id: string, checked: boolean): ChecklistItem => ({
   dueDate: null,
   checked,
   checkedAt: checked ? "2026-10-02T00:00:00.000Z" : null,
+  children: [],
 });
 
 describe("ListIndex", () => {
@@ -95,6 +96,16 @@ describe("ListIndex", () => {
     expect(bar).toHaveAttribute("aria-valuemax", "100");
     expect(c.getByText("更新 10/18 09:30")).toBeInTheDocument();
     expect(c.queryByText("すべて完了")).not.toBeInTheDocument();
+  });
+
+  it("サブ項目を持つリストの進捗は、子を持たない項目とサブ項目だけを数える（要件 FR-07）", async () => {
+    await db.checklists.put(makeWithSubItems());
+
+    renderWithRouter(<ListIndex />);
+
+    const card = await screen.findByRole("link", { name: /引っ越し準備/ });
+    expect(within(card).getByText("2 / 5")).toBeInTheDocument();
+    expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
   });
 
   it("全件完了のカードに「すべて完了」を出す。項目 0 件では出さない", async () => {
