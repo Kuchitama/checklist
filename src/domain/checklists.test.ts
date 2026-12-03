@@ -68,9 +68,9 @@ describe("createChecklist", () => {
         title: " 旅行の持ち物 ",
         tags: ["旅行", "旅行"],
         items: [
-          { title: "充電器", note: "", url: null, dueDate: null },
+          { title: "充電器", note: "", url: null, dueDate: null, children: [] },
           // 入力に id があっても新規作成では採番し直す
-          { id: "ignored", title: "傘", note: "", url: "", dueDate: "" },
+          { id: "ignored", title: "傘", note: "", url: "", dueDate: "", children: [] },
         ],
       }),
     );
@@ -89,6 +89,7 @@ describe("createChecklist", () => {
           dueDate: null,
           checked: false,
           checkedAt: null,
+          children: [],
         },
         {
           id: expect.stringMatching(UUID),
@@ -98,6 +99,7 @@ describe("createChecklist", () => {
           dueDate: null,
           checked: false,
           checkedAt: null,
+          children: [],
         },
       ],
       createdAt: "2026-10-23T01:02:03.004Z",
@@ -113,7 +115,7 @@ describe("createChecklist", () => {
     const error = await createChecklist(
       makeChecklistInput({
         title: "  ",
-        items: [{ title: "", note: "", url: null, dueDate: null }],
+        items: [{ title: "", note: "", url: null, dueDate: null, children: [] }],
       }),
     ).catch((e: unknown) => e);
 
@@ -296,7 +298,7 @@ describe("updateChecklist", () => {
         title: " 出張の持ち物 ",
         description: "来週の分\r\n忘れずに",
         tags: ["出張", " 出張 ", "仕事"],
-        items: [{ id: "a", title: "パスポート", note: "", url: null, dueDate: null }],
+        items: [{ id: "a", title: "パスポート", note: "", url: null, dueDate: null, children: [] }],
       }),
     );
 
@@ -316,15 +318,16 @@ describe("updateChecklist", () => {
       "list",
       makeChecklistInput({
         items: [
-          { title: "新しい項目", note: "", url: null, dueDate: null },
+          { title: "新しい項目", note: "", url: null, dueDate: null, children: [] },
           {
             id: "a",
             title: "パスポート（更新）",
             note: "期限を確認",
             url: "https://example.com/p",
             dueDate: "2026-12-01",
+            children: [],
           },
-          { id: "b", title: "充電器", note: "", url: null, dueDate: null },
+          { id: "b", title: "充電器", note: "", url: null, dueDate: null, children: [] },
         ],
       }),
     );
@@ -338,6 +341,7 @@ describe("updateChecklist", () => {
         dueDate: null,
         checked: false,
         checkedAt: null,
+        children: [],
       },
       {
         id: "a",
@@ -347,6 +351,7 @@ describe("updateChecklist", () => {
         dueDate: "2026-12-01",
         checked: true,
         checkedAt: "2026-10-02T00:00:00.000Z",
+        children: [],
       },
       {
         id: "b",
@@ -356,6 +361,7 @@ describe("updateChecklist", () => {
         dueDate: null,
         checked: false,
         checkedAt: null,
+        children: [],
       },
     ]);
     expect(updated.items[0]?.id).not.toBe("c");
@@ -367,8 +373,15 @@ describe("updateChecklist", () => {
       "list",
       makeChecklistInput({
         items: [
-          { id: "a", title: "パスポート", note: "", url: null, dueDate: null },
-          { id: "missing", title: "どこかの項目", note: "", url: null, dueDate: null },
+          { id: "a", title: "パスポート", note: "", url: null, dueDate: null, children: [] },
+          {
+            id: "missing",
+            title: "どこかの項目",
+            note: "",
+            url: null,
+            dueDate: null,
+            children: [],
+          },
         ],
       }),
     ).catch((e: unknown) => e);
@@ -389,8 +402,15 @@ describe("updateChecklist", () => {
       "list",
       makeChecklistInput({
         items: [
-          { id: "a", title: "パスポート", note: "", url: null, dueDate: null },
-          { id: "a", title: "パスポート（複製）", note: "", url: null, dueDate: null },
+          { id: "a", title: "パスポート", note: "", url: null, dueDate: null, children: [] },
+          {
+            id: "a",
+            title: "パスポート（複製）",
+            note: "",
+            url: null,
+            dueDate: null,
+            children: [],
+          },
         ],
       }),
     ).catch((e: unknown) => e);
@@ -411,7 +431,7 @@ describe("updateChecklist", () => {
       "list",
       makeChecklistInput({
         title: "",
-        items: [{ id: "a", title: " ", note: "", url: null, dueDate: null }],
+        items: [{ id: "a", title: " ", note: "", url: null, dueDate: null, children: [] }],
       }),
     ).catch((e: unknown) => e);
 

@@ -22,7 +22,8 @@ import {
   serializeExportFile,
   toggleItem,
 } from "@/domain/checklists";
-import type { Checklist, ChecklistItem } from "@/domain/types";
+import { countProgress } from "@/domain/items";
+import type { Checklist, ChecklistItem, ChecklistSubItem } from "@/domain/types";
 import { type DueState, dueState, formatDateTime, formatDueDate } from "@/lib/date";
 import { downloadTextFile } from "@/lib/download";
 import { exportFileName } from "@/lib/exportFileName";
@@ -235,14 +236,16 @@ function useOptimisticToggle(checklist: Checklist) {
     });
   }, [checklist]);
 
-  const isChecked = (item: ChecklistItem) => optimistic.get(item.id)?.value ?? item.checked;
+  const isChecked = (item: ChecklistItem | ChecklistSubItem) =>
+    optimistic.get(item.id)?.value ?? item.checked;
   return { isChecked, toggle };
 }
 
 function ChecklistView({ checklist }: { checklist: Checklist }) {
   const { isChecked, toggle } = useOptimisticToggle(checklist);
   const today = useToday();
-  const done = checklist.items.filter(isChecked).length;
+  // 子を持たない項目とサブ項目だけを数える（要件 FR-07、データ設計書 4.4 節）。楽観更新中の値で数える
+  const { done, total } = countProgress(checklist.items, isChecked);
 
   return (
     <div className="flex flex-col gap-4">
@@ -265,7 +268,7 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
       )}
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <ProgressBar done={done} total={checklist.items.length} />
+          <ProgressBar done={done} total={total} />
         </div>
         {/* 「編集」は進捗バーの右（画面設計書 3.2 節） */}
         <Button asChild variant="outline">

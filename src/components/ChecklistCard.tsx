@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Badge } from "@/components/ui/badge";
+import { countProgress } from "@/domain/items";
 import type { Checklist } from "@/domain/types";
 import { formatDateTime } from "@/lib/date";
 
@@ -8,7 +9,8 @@ const MAX_TAGS = 3;
 
 /** 一覧のカード（画面設計書 3.1 節、4 章の ChecklistCard）。カード全体が詳細へのリンク */
 export function ChecklistCard({ checklist }: { checklist: Checklist }) {
-  const done = checklist.items.filter((item) => item.checked).length;
+  // 子を持たない項目とサブ項目だけを数える（要件 FR-07、データ設計書 4.4 節）
+  const { done, total } = countProgress(checklist.items);
   const shownTags = checklist.tags.slice(0, MAX_TAGS);
   const hiddenTags = checklist.tags.length - shownTags.length;
   return (
@@ -28,7 +30,7 @@ export function ChecklistCard({ checklist }: { checklist: Checklist }) {
           {hiddenTags > 0 && <Badge variant="outline">{`+${hiddenTags}`}</Badge>}
         </div>
       )}
-      <ProgressBar done={done} total={checklist.items.length} />
+      <ProgressBar done={done} total={total} />
       <p className="text-sm text-muted-foreground">{`更新 ${formatDateTime(checklist.updatedAt)}`}</p>
     </Link>
   );

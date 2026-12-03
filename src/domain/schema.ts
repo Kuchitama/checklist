@@ -38,13 +38,23 @@ const isoDate = (s: string, ctx: z.RefinementCtx) => {
   if (!ok) ctx.addIssue({ code: "custom", params: { code: "invalid_date" } });
 };
 
-export const exportItemSchema = z.object({
+/** 項目とサブ項目に共通の欄（データ設計書 5.2 節） */
+const itemFields = {
   title: z.string().trim().min(1).superRefine(cpMax(200)),
   note: z.string().default("").superRefine(cpMax(2000)),
   // 上限はコードポイント数で判定する（1.1 節）。zod の .max() は UTF-16 単位なので使わない
   url: z.string().trim().superRefine(cpMax(2000)).superRefine(httpUrl).nullable().default(null),
   dueDate: z.string().superRefine(isoDate).nullable().default(null),
-});
+};
+
+export const exportItemSchema = z.object(itemFields);
+
+/** 項目とサブ項目を合わせて 500 件まで（データ設計書 1.2 節、5.2 節）。超過は path ["items"] の too_many */
+const MAX_ITEMS = 500;
+const totalItems = (items: { children: unknown[] }[], ctx: z.RefinementCtx) => {
+  const total = items.reduce((n, item) => n + 1 + item.children.length, 0);
+  if (total > MAX_ITEMS) ctx.addIssue({ code: "custom", params: { code: "too_many" } });
+};
 
 export const exportChecklistSchema = z.object({
   title: z.string().trim().min(1).superRefine(cpMax(100)),
@@ -63,12 +73,13 @@ export const exportFileV1Schema = z.object({
   checklist: exportChecklistSchema,
 });
 
-/** 編集画面・新規作成からの入力。既存項目だけが id を持つ（データ設計書 1.4 節） */
+/** 編集画面・新規作成からの入力。既存の項目・サブ項目だけが id を持つ（データ設計書 1.4 節） */
+const subItemInputSchema = z.object({ ...itemFields, id: z.string().optional() });
+
 export const checklistInputSchema = exportChecklistSchema.extend({
   items: z
-    .array(exportItemSchema.extend({ id: z.string().optional() }))
-    .max(500)
-    .default([]),
+    .array(subItemInputSchema.extend({ children: z.array(subItemInputSchema) }))
+    .superRefine(totalItems),
 });
 
 /**
@@ -139,7 +150,7 @@ const MESSAGES: Record<string, string> = {
   "invalid_url:URL": "http または https の URL を入力してください",
   "too_long:URL": "URL は 2000 文字以内です",
   "invalid_date:期限": "存在する日付を入力してください",
-  "too_many:項目": "項目は 500 件までです",
+  "too_many:項目": "項目は 500 件までです（サブ項目を含む）",
   "invalid_type:ファイル形式": "ファイルの形式が正しくありません",
 };
 

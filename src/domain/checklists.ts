@@ -4,6 +4,7 @@
  */
 import { db } from "@/db";
 import { ChecklistNotFoundError, ChecklistValidationError } from "./errors";
+import { syncParent } from "./items";
 import { normalizeChecklistInput } from "./normalize";
 import { cpLength, messageFor, validateChecklistInput } from "./schema";
 import { removeSettings } from "./settings";
@@ -11,11 +12,29 @@ import type {
   Checklist,
   ChecklistInput,
   ChecklistItem,
+  ChecklistSubItem,
   ExportFile,
   ValidationIssue,
 } from "./types";
 
 const now = () => new Date().toISOString();
+
+type ItemContent = Pick<ChecklistSubItem, "title" | "note" | "url" | "dueDate">;
+
+/** 新しい id を振った未完了のサブ項目 */
+const freshSubItem = (item: ItemContent): ChecklistSubItem => ({
+  id: crypto.randomUUID(),
+  title: item.title,
+  note: item.note,
+  url: item.url,
+  dueDate: item.dueDate,
+  checked: false,
+  checkedAt: null,
+});
+
+/** 新しい id を振った未完了の項目。サブ項目も親子関係と順序を保って新しい id にする（データ設計書 4 章） */
+const freshItem = (item: ItemContent & { children: ItemContent[] }): ChecklistItem =>
+  syncParent({ ...freshSubItem(item), children: item.children.map(freshSubItem) });
 
 /** すべてのリストを updatedAt の降順で返す */
 export async function listChecklists(): Promise<Checklist[]> {
@@ -42,15 +61,7 @@ export async function createChecklist(input: ChecklistInput): Promise<Checklist>
     title: normalized.title,
     description: normalized.description,
     tags: normalized.tags,
-    items: normalized.items.map((item) => ({
-      id: crypto.randomUUID(),
-      title: item.title,
-      note: item.note,
-      url: item.url,
-      dueDate: item.dueDate,
-      checked: false,
-      checkedAt: null,
-    })),
+    items: normalized.items.map(freshItem),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -74,17 +85,20 @@ export async function updateChecklist(id: string, input: ChecklistInput): Promis
     const current = await db.checklists.get(id);
     if (!current) throw new ChecklistNotFoundError(`リストがありません: ${id}`);
 
-    const existing = new Map(current.items.map((item) => [item.id, item]));
+    // 既存の項目とサブ項目を合わせた全体から id で引く。段を上げ下げしても同じ id で見つかる（4.1 節）
+    const existing = new Map<string, ChecklistSubItem>(
+      current.items.flatMap((item) => [item, ...item.children].map((x) => [x.id, x] as const)),
+    );
     const seen = new Set<string>();
     const unknown: ValidationIssue[] = [];
-    const items: ChecklistItem[] = normalized.items.map((item, index) => {
+    const merge = (item: ItemContent & { id?: string }, path: (string | number)[]) => {
       const previous = item.id === undefined ? undefined : existing.get(item.id);
       // 既存にない id や同じ id の繰り返しは、編集画面の改変か古い画面からの保存。拒否して読み込み直してもらう（4.1 節の 3）
       const invalid = item.id !== undefined && (!previous || seen.has(item.id));
       if (item.id !== undefined) seen.add(item.id);
       if (invalid) {
         unknown.push({
-          path: ["items", index, "id"],
+          path: [...path, "id"],
           code: "unknown_id",
           message: messageFor("unknown_id", undefined),
         });
@@ -98,6 +112,12 @@ export async function updateChecklist(id: string, input: ChecklistInput): Promis
         checked: previous?.checked ?? false,
         checkedAt: previous?.checkedAt ?? null,
       };
+    };
+    // 項目 → その children の順に処理し、最後に親の状態を子から決め直す（4.1 節の 6）
+    const items: ChecklistItem[] = normalized.items.map((item, i) => {
+      const parent = merge(item, ["items", i]);
+      const children = item.children.map((child, j) => merge(child, ["items", i, "children", j]));
+      return syncParent({ ...parent, children });
     });
     if (unknown.length > 0) throw new ChecklistValidationError(unknown);
 
@@ -115,35 +135,59 @@ export async function updateChecklist(id: string, input: ChecklistInput): Promis
 }
 
 /**
- * 項目のチェック状態を変える。checkedAt は checked なら現在時刻、外したら null。
+ * 項目またはサブ項目のチェック状態を変える（データ設計書 4.4 節）。checkedAt は checked なら現在時刻、外したら null。
+ * 子を持つ項目は、引数の値どおりに子をそろえる（true は未チェックの子だけを今の時刻でチェックし、false はすべて外す。反転しない）。
+ * どの場合も最後に親の状態を子から決め直す。
  * 読み取りから書き込みまでを 1 トランザクションで行い、連打や並行呼び出しで更新を失わない（データ設計書 3.2 節）。
  */
 export async function toggleItem(listId: string, itemId: string, checked: boolean): Promise<void> {
   await db.transaction("rw", db.checklists, async () => {
     const list = await db.checklists.get(listId);
     if (!list) throw new ChecklistNotFoundError(`リストがありません: ${listId}`);
-    if (!list.items.some((item) => item.id === itemId)) {
-      throw new ChecklistNotFoundError(`項目がありません: ${itemId}`);
-    }
+    const found = list.items.some(
+      (item) => item.id === itemId || item.children.some((child) => child.id === itemId),
+    );
+    if (!found) throw new ChecklistNotFoundError(`項目がありません: ${itemId}`);
+
     const timestamp = now();
-    await db.checklists.put({
-      ...list,
-      items: list.items.map((item) =>
-        item.id === itemId ? { ...item, checked, checkedAt: checked ? timestamp : null } : item,
-      ),
-      updatedAt: timestamp,
+    const set = <T extends ChecklistSubItem>(x: T): T =>
+      // 既にチェック済みのものを true にするときは checkedAt を変えない（親から子をそろえるとき）
+      checked && x.checked ? x : { ...x, checked, checkedAt: checked ? timestamp : null };
+    const items = list.items.map((item) => {
+      if (item.id === itemId) {
+        return item.children.length === 0
+          ? { ...item, checked, checkedAt: checked ? timestamp : null }
+          : syncParent({ ...item, children: item.children.map(set) });
+      }
+      if (!item.children.some((child) => child.id === itemId)) return item;
+      return syncParent({
+        ...item,
+        children: item.children.map((child) =>
+          child.id === itemId
+            ? { ...child, checked, checkedAt: checked ? timestamp : null }
+            : child,
+        ),
+      });
     });
+    await db.checklists.put({ ...list, items, updatedAt: timestamp });
   });
 }
 
-/** 全項目のチェックを外す。項目の数・順序・内容は変えない */
+/** 全項目・全サブ項目のチェックを外す。項目の数・順序・内容と親子関係は変えない */
 export async function resetChecklist(id: string): Promise<void> {
   await db.transaction("rw", db.checklists, async () => {
     const list = await db.checklists.get(id);
     if (!list) throw new ChecklistNotFoundError(`リストがありません: ${id}`);
+    const unchecked = <T extends ChecklistSubItem>(x: T): T => ({
+      ...x,
+      checked: false,
+      checkedAt: null,
+    });
     await db.checklists.put({
       ...list,
-      items: list.items.map((item) => ({ ...item, checked: false, checkedAt: null })),
+      items: list.items.map((item) =>
+        syncParent(unchecked({ ...item, children: item.children.map(unchecked) })),
+      ),
       updatedAt: now(),
     });
   });
@@ -190,7 +234,11 @@ export function serializeExportFile(file: ExportFile): string {
  * 同名のリストがあっても上書きせず、常に新規に追加する。正規化・検証は createChecklist と同じ。
  */
 export async function importChecklist(file: ExportFile): Promise<Checklist> {
-  return createChecklist(file.checklist);
+  // version 1 のファイルはサブ項目を持たない（version 2 への対応は Issue #88）
+  return createChecklist({
+    ...file.checklist,
+    items: file.checklist.items.map((item) => ({ ...item, children: [] })),
+  });
 }
 
 const COPY_SUFFIX = " のコピー";
@@ -217,15 +265,7 @@ export async function duplicateChecklist(id: string): Promise<Checklist> {
       title: duplicateTitle(source.title),
       description: source.description,
       tags: [...source.tags],
-      items: source.items.map((item) => ({
-        id: crypto.randomUUID(),
-        title: item.title,
-        note: item.note,
-        url: item.url,
-        dueDate: item.dueDate,
-        checked: false,
-        checkedAt: null,
-      })),
+      items: source.items.map(freshItem),
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -239,7 +279,7 @@ const forMatch = (s: string) => s.normalize("NFKC").toLowerCase();
 
 /**
  * 検索とタグ絞り込み（仕様書 5.1 節、データ設計書 4.3 節）。
- * 検索語を空白で分けた語をすべて、リスト名か項目名に含むリスト（AND）。タグは完全一致ですべて持つもの（AND）。
+ * 検索語を空白で分けた語をすべて、リスト名か項目名・サブ項目名に含むリスト（AND）。タグは完全一致ですべて持つもの（AND）。
  * updatedAt 降順。語もタグも空なら全件
  */
 export async function searchChecklists(query: string, tags: string[]): Promise<Checklist[]> {
@@ -251,7 +291,10 @@ export async function searchChecklists(query: string, tags: string[]): Promise<C
   return all.filter((checklist) => {
     if (!tags.every((tag) => checklist.tags.includes(tag))) return false;
     if (words.length === 0) return true;
-    const haystack = [checklist.title, ...checklist.items.map((item) => item.title)].map(forMatch);
+    const haystack = [
+      checklist.title,
+      ...checklist.items.flatMap((item) => [item.title, ...item.children.map((c) => c.title)]),
+    ].map(forMatch);
     return words.every((word) => haystack.some((text) => text.includes(word)));
   });
 }

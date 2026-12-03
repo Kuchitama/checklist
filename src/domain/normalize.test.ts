@@ -28,32 +28,72 @@ describe("normalizeChecklistInput", () => {
     const result = normalizeChecklistInput(
       makeChecklistInput({
         items: [
-          { title: " 持ち物\nを確認 ", note: "\r\nメモ\r\n", url: "  ", dueDate: "" },
+          { title: " 持ち物\nを確認 ", note: "\r\nメモ\r\n", url: "  ", dueDate: "", children: [] },
           {
             id: "item-1",
             title: "予約",
             note: "",
             url: " https://example.com/a ",
             dueDate: "2026-10-20",
+            children: [],
           },
         ],
       }),
     );
     expect(result.items).toEqual([
-      { title: "持ち物 を確認", note: "メモ", url: null, dueDate: null },
+      { title: "持ち物 を確認", note: "メモ", url: null, dueDate: null, children: [] },
       {
         id: "item-1",
         title: "予約",
         note: "",
         url: "https://example.com/a",
         dueDate: "2026-10-20",
+        children: [],
       },
     ]);
   });
 
+  it("サブ項目も項目と同じ規則で正規化し、id は持つものだけに残す", () => {
+    const result = normalizeChecklistInput(
+      makeChecklistInput({
+        items: [
+          {
+            title: "荷造り",
+            note: "",
+            url: null,
+            dueDate: null,
+            children: [
+              { title: " 台所\r\nの棚 ", note: "\r\nメモ\r\n", url: "  ", dueDate: "" },
+              {
+                id: "sub-1",
+                title: "寝室",
+                note: "",
+                url: " https://example.com/b ",
+                dueDate: "2026-11-01",
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result.items[0]?.children).toEqual([
+      { title: "台所 の棚", note: "メモ", url: null, dueDate: null },
+      {
+        id: "sub-1",
+        title: "寝室",
+        note: "",
+        url: "https://example.com/b",
+        dueDate: "2026-11-01",
+      },
+    ]);
+    expect(result.items[0]?.children[0]).not.toHaveProperty("children");
+  });
+
   it("新規項目には id を付けない", () => {
     const result = normalizeChecklistInput(
-      makeChecklistInput({ items: [{ title: "a", note: "", url: null, dueDate: null }] }),
+      makeChecklistInput({
+        items: [{ title: "a", note: "", url: null, dueDate: null, children: [] }],
+      }),
     );
     expect(result.items[0]).not.toHaveProperty("id");
   });

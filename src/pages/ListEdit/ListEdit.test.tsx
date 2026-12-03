@@ -7,7 +7,7 @@ import { createChecklist, updateChecklist } from "@/domain/checklists";
 import { ChecklistValidationError } from "@/domain/errors";
 import { messageFor } from "@/domain/schema";
 import type { Checklist } from "@/domain/types";
-import { makeChecklist, makeItem } from "@/test/fixtures";
+import { makeChecklist, makeItem, makeWithSubItems } from "@/test/fixtures";
 import { renderApp } from "@/test/render";
 
 // 保存中の状態を作るため、createChecklist だけ差し替えられるようにする（既定は本物を呼ぶ）
@@ -347,6 +347,7 @@ describe("ListEdit（編集）", () => {
         dueDate: null,
         checked: true,
         checkedAt: "2026-10-02T00:00:00.000Z",
+        children: [],
       },
       expect.objectContaining({ title: "傘", checked: false, checkedAt: null }),
     ]);
@@ -370,7 +371,28 @@ describe("ListEdit（編集）", () => {
       dueDate: "2026-12-01",
       checked: false,
       checkedAt: null,
+      children: [],
     });
+  });
+
+  it("サブ項目を持つリストを編集して保存しても、サブ項目とそのチェック状態は残る（Issue #87）", async () => {
+    const original = makeWithSubItems("list");
+    await db.checklists.put(original);
+    const { user, router } = await openEdit();
+    await screen.findByRole("heading", { name: "リストを編集" });
+
+    // 子を持つ項目（荷造り）の名前を変えて保存する
+    await user.clear(itemInput(1));
+    await user.type(itemInput(1), "荷造り（段ボール）");
+    await user.click(saveButton());
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/lists/list"));
+    const stored = await db.checklists.get("list");
+    expect(stored?.items[1]).toEqual({
+      ...original.items[1],
+      title: "荷造り（段ボール）",
+    });
+    expect(stored?.items[1]?.children).toEqual(original.items[1]?.children);
   });
 
   it("変更がなければ「キャンセル」でそのまま詳細へ戻る", async () => {
@@ -435,6 +457,25 @@ describe("ListEdit（編集）", () => {
     const message = messageFor("unknown_id", undefined);
     vi.mocked(updateChecklist).mockRejectedValueOnce(
       new ChecklistValidationError([{ path: ["items", 1, "id"], code: "unknown_id", message }]),
+    );
+    const { user, router } = await openEdit();
+    await screen.findByRole("heading", { name: "リストを編集" });
+
+    await user.click(saveButton());
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(itemInput(1)).toHaveAccessibleDescription(message);
+    expect(itemInput(1)).toHaveFocus();
+    expect(router.state.location.pathname).toBe("/lists/list/edit");
+  });
+
+  it("保存時にサブ項目の違反が返ったら、サブ項目の欄はまだないので親の行のタイトルに出して止める（Issue #87）", async () => {
+    await db.checklists.put(makeWithSubItems("list"));
+    const message = messageFor("unknown_id", undefined);
+    vi.mocked(updateChecklist).mockRejectedValueOnce(
+      new ChecklistValidationError([
+        { path: ["items", 1, "children", 2, "id"], code: "unknown_id", message },
+      ]),
     );
     const { user, router } = await openEdit();
     await screen.findByRole("heading", { name: "リストを編集" });

@@ -1,4 +1,4 @@
-import type { Checklist, ChecklistInput, ChecklistItem } from "@/domain/types";
+import type { Checklist, ChecklistInput, ChecklistItem, ChecklistSubItem } from "@/domain/types";
 
 /** テスト用のリストを作る。内容は架空（CLAUDE.md 10 章） */
 export function makeChecklist(overrides: Partial<Checklist> & Pick<Checklist, "id">): Checklist {
@@ -24,8 +24,53 @@ export function makeItem(
     dueDate: null,
     checked: false,
     checkedAt: null,
+    children: [],
     ...overrides,
   };
+}
+
+/** テスト用のサブ項目を作る */
+export function makeSubItem(
+  overrides: Partial<ChecklistSubItem> & Pick<ChecklistSubItem, "id">,
+): ChecklistSubItem {
+  return {
+    title: "テスト用サブ項目",
+    note: "",
+    url: null,
+    dueDate: null,
+    checked: false,
+    checkedAt: null,
+    ...overrides,
+  };
+}
+
+/**
+ * サブ項目を持つリスト（データ設計書 7 章 with-sub-items）。項目 3 件で、2 件目がサブ項目 3 件を持ち、うち 1 件チェック済み。
+ * 1 件目はチェック済み、3 件目は未チェックで、どちらも子なし。進捗は 2 / 5（子を持つ項目自身は数えない）
+ */
+export function makeWithSubItems(id = "with-sub-items"): Checklist {
+  return makeChecklist({
+    id,
+    title: "引っ越し準備",
+    items: [
+      makeItem({ id: "w1", title: "転居届", checked: true, checkedAt: "2026-11-01T00:00:00.000Z" }),
+      makeItem({
+        id: "w2",
+        title: "荷造り",
+        children: [
+          makeSubItem({
+            id: "w2a",
+            title: "台所",
+            checked: true,
+            checkedAt: "2026-11-02T00:00:00.000Z",
+          }),
+          makeSubItem({ id: "w2b", title: "寝室" }),
+          makeSubItem({ id: "w2c", title: "書斎" }),
+        ],
+      }),
+      makeItem({ id: "w3", title: "鍵の返却" }),
+    ],
+  });
 }
 
 /** テスト用の入力を作る（データ設計書 1.4 節） */
@@ -61,6 +106,7 @@ export function makeBoundaryMaxInput(): ChecklistInput {
       note: repeat("あ", 2000),
       url: `https://example.com/${repeat("a", 2000 - 20)}`,
       dueDate: "2026-12-31",
+      children: [],
     })),
   };
 }
