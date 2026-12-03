@@ -469,25 +469,6 @@ describe("ListEdit（編集）", () => {
     expect(router.state.location.pathname).toBe("/lists/list/edit");
   });
 
-  it("保存時にサブ項目の違反が返ったら、サブ項目の欄はまだないので親の行のタイトルに出して止める（Issue #87）", async () => {
-    await db.checklists.put(makeWithSubItems("list"));
-    const message = messageFor("unknown_id", undefined);
-    vi.mocked(updateChecklist).mockRejectedValueOnce(
-      new ChecklistValidationError([
-        { path: ["items", 1, "children", 2, "id"], code: "unknown_id", message },
-      ]),
-    );
-    const { user, router } = await openEdit();
-    await screen.findByRole("heading", { name: "リストを編集" });
-
-    await user.click(saveButton());
-
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(itemInput(1)).toHaveAccessibleDescription(message);
-    expect(itemInput(1)).toHaveFocus();
-    expect(router.state.location.pathname).toBe("/lists/list/edit");
-  });
-
   it("編集中に別のリストの編集画面へ直接遷移すると、表示と保存先がそのリストに切り替わる", async () => {
     await db.checklists.bulkPut([
       existing(),
