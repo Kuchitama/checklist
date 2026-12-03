@@ -14,6 +14,7 @@ import type {
   ChecklistItem,
   ChecklistSubItem,
   ExportFile,
+  ExportSubItem,
   ValidationIssue,
 } from "./types";
 
@@ -200,24 +201,22 @@ export async function deleteChecklist(id: string): Promise<void> {
 
 /**
  * リストを書き出しファイルの形にする（仕様書 4 章、データ設計書 5.1 節）。
- * id・createdAt・updatedAt・checked・checkedAt と項目の id は含めない（FR-31）。項目の順序はそのまま。
+ * id・createdAt・updatedAt・checked・checkedAt と項目・サブ項目の id は含めない（FR-31）。項目とサブ項目の順序と親子関係はそのまま。
  */
 export async function exportChecklist(id: string): Promise<ExportFile> {
   const checklist = await db.checklists.get(id);
   if (!checklist) throw new ChecklistNotFoundError(`リストがありません: ${id}`);
   return {
     format: "checklist-export",
-    version: 1,
+    version: 2,
     exportedAt: now(),
     checklist: {
       title: checklist.title,
       description: checklist.description,
       tags: checklist.tags,
       items: checklist.items.map((item) => ({
-        title: item.title,
-        note: item.note,
-        url: item.url,
-        dueDate: item.dueDate,
+        ...exportSubItem(item),
+        children: item.children.map(exportSubItem),
       })),
     },
   };
@@ -229,16 +228,21 @@ export function serializeExportFile(file: ExportFile): string {
 }
 
 /**
+/** 書き出す項目・サブ項目の内容。id とチェック状態は含めない（FR-31） */
+const exportSubItem = (item: ChecklistSubItem): ExportSubItem => ({
+  title: item.title,
+  note: item.note,
+  url: item.url,
+  dueDate: item.dueDate,
+});
+
+/**
  * 解析済みの読み込みファイルを新しいリストとして保存する（仕様書 4.3 節、FR-32〜34）。
- * 新しい id と項目の id を採番し、checked=false、checkedAt=null、createdAt=updatedAt=現在時刻にする。
+ * 新しい id と項目・サブ項目の id を採番し（親子関係と順序は保つ）、checked=false、checkedAt=null、createdAt=updatedAt=現在時刻にする。
  * 同名のリストがあっても上書きせず、常に新規に追加する。正規化・検証は createChecklist と同じ。
  */
 export async function importChecklist(file: ExportFile): Promise<Checklist> {
-  // version 1 のファイルはサブ項目を持たない（version 2 への対応は Issue #88）
-  return createChecklist({
-    ...file.checklist,
-    items: file.checklist.items.map((item) => ({ ...item, children: [] })),
-  });
+  return createChecklist(file.checklist);
 }
 
 const COPY_SUFFIX = " のコピー";

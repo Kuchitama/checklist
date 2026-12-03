@@ -63,22 +63,28 @@ export type ChecklistItemInput = {
 /** サブ項目の入力。id は既存の項目・サブ項目の id（段を上げ下げしても同じ id。データ設計書 1.4 節） */
 export type ChecklistSubItemInput = Omit<ChecklistItemInput, "children">;
 
-/** 書き出しファイル（仕様書 4 章、データ設計書 5.1 節）。チェック状態と id・時刻を含まない */
+/** 書き出しファイルの項目・サブ項目の内容（データ設計書 5.1 節） */
+export type ExportSubItem = {
+  title: string;
+  note: string;
+  url: string | null;
+  dueDate: string | null;
+};
+
+/**
+ * 書き出しファイル（仕様書 4 章、データ設計書 5.1 節）。チェック状態と id・時刻を含まない。
+ * 書き出しは常に version 2。version 1 のファイルは読み込みで 2 に変換する（5.3 節）
+ */
 export type ExportFile = {
   format: "checklist-export";
-  version: 1;
+  version: 2;
   /** ISO 8601（UTC） */
   exportedAt: string;
   checklist: {
     title: string;
     description: string;
     tags: string[];
-    items: {
-      title: string;
-      note: string;
-      url: string | null;
-      dueDate: string | null;
-    }[];
+    items: (ExportSubItem & { children: ExportSubItem[] })[];
   };
 };
 

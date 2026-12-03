@@ -6,6 +6,7 @@ import {
   makeChecklist,
   makeChecklistInput,
   makeItem,
+  makeSubItem,
   repeat,
 } from "@/test/fixtures";
 import {
@@ -23,7 +24,7 @@ import {
   updateChecklist,
 } from "./checklists";
 import { ChecklistNotFoundError, ChecklistValidationError } from "./errors";
-import { cpLength, exportFileV1Schema } from "./schema";
+import { cpLength, exportFileV2Schema } from "./schema";
 import { SETTINGS_KEY } from "./settings";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -489,19 +490,32 @@ describe("exportChecklist / serializeExportFile", () => {
           checked: true,
           checkedAt: "2026-10-02T00:00:00.000Z",
         }),
-        makeItem({ id: "b", title: "リリースノートを書く", note: "前回との差分を箇条書き" }),
+        makeItem({
+          id: "b",
+          title: "リリースノートを書く",
+          note: "前回との差分を箇条書き",
+          children: [
+            makeSubItem({
+              id: "b1",
+              title: "新機能",
+              checked: true,
+              checkedAt: "2026-10-02T00:00:00.000Z",
+            }),
+            makeSubItem({ id: "b2", title: "不具合の修正", url: "https://example.com/issues" }),
+          ],
+        }),
         makeItem({ id: "c", title: "タグを打つ", dueDate: "2026-12-31" }),
       ],
     });
 
-  it("仕様書 4 章の形式にし、id・時刻・チェック状態を含めず、項目の順序を保つ", async () => {
+  it("仕様書 4 章の形式（version 2）にし、id・時刻・チェック状態を含めず、項目とサブ項目の順序を保つ", async () => {
     await db.checklists.put(stored());
 
     const file = await exportChecklist("list");
 
     expect(file).toEqual({
       format: "checklist-export",
-      version: 1,
+      version: 2,
       exportedAt: "2026-10-25T01:02:03.004Z",
       checklist: {
         title: "リリース手順",
@@ -513,14 +527,19 @@ describe("exportChecklist / serializeExportFile", () => {
             note: "",
             url: "https://example.com/ci",
             dueDate: null,
+            children: [],
           },
           {
             title: "リリースノートを書く",
             note: "前回との差分を箇条書き",
             url: null,
             dueDate: null,
+            children: [
+              { title: "新機能", note: "", url: null, dueDate: null },
+              { title: "不具合の修正", note: "", url: "https://example.com/issues", dueDate: null },
+            ],
           },
-          { title: "タグを打つ", note: "", url: null, dueDate: "2026-12-31" },
+          { title: "タグを打つ", note: "", url: null, dueDate: "2026-12-31", children: [] },
         ],
       },
     });
@@ -545,9 +564,9 @@ describe("exportChecklist / serializeExportFile", () => {
 
     const text = serializeExportFile(file);
 
-    expect(text.startsWith('{\n  "format": "checklist-export",\n  "version": 1,')).toBe(true);
+    expect(text.startsWith('{\n  "format": "checklist-export",\n  "version": 2,')).toBe(true);
     expect(text.endsWith("\n")).toBe(true);
-    const parsed = exportFileV1Schema.safeParse(JSON.parse(text));
+    const parsed = exportFileV2Schema.safeParse(JSON.parse(text));
     expect(parsed.success).toBe(true);
     expect(parsed.data).toEqual(file);
   });
@@ -557,7 +576,7 @@ describe("exportChecklist / serializeExportFile", () => {
 
     const text = serializeExportFile(await exportChecklist(created.id));
 
-    const parsed = exportFileV1Schema.safeParse(JSON.parse(text));
+    const parsed = exportFileV2Schema.safeParse(JSON.parse(text));
     expect(parsed.success).toBe(true);
     expect(parsed.data?.checklist.items).toHaveLength(500);
     expect(parsed.data?.checklist.tags).toHaveLength(20);

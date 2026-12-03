@@ -680,15 +680,21 @@ describe("ListDetail の書き出し", () => {
     const text = await captured.blob?.text();
     expect(JSON.parse(text ?? "")).toEqual({
       format: "checklist-export",
-      version: 1,
+      version: 2,
       exportedAt: new Date(2026, 9, 25, 12, 0, 0).toISOString(),
       checklist: {
         title: "リリース手順: v2",
         description: "",
         tags: ["仕事"],
         items: [
-          { title: "CI を確認", note: "", url: null, dueDate: null },
-          { title: "タグを打つ", note: "", url: "https://example.com/tag", dueDate: null },
+          { title: "CI を確認", note: "", url: null, dueDate: null, children: [] },
+          {
+            title: "タグを打つ",
+            note: "",
+            url: "https://example.com/tag",
+            dueDate: null,
+            children: [],
+          },
         ],
       },
     });

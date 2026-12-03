@@ -191,20 +191,37 @@ describe("createChecklist / importChecklist / duplicateChecklist", () => {
     expect(await db.checklists.get(created.id)).toEqual(created);
   });
 
-  it("importChecklist はサブ項目なしの書き出しファイルを、各項目が children: [] を持つリストとして取り込む", async () => {
+  it("importChecklist は書き出しファイルの親子関係と順序を保ち、サブ項目にも新しい id を振って未完了で取り込む", async () => {
     const imported = await importChecklist({
       format: "checklist-export",
-      version: 1,
+      version: 2,
       exportedAt: "2026-11-01T00:00:00.000Z",
       checklist: {
         title: "旅行",
         description: "",
         tags: [],
-        items: [{ title: "パスポート", note: "", url: null, dueDate: null }],
+        items: [
+          {
+            title: "パスポート",
+            note: "",
+            url: null,
+            dueDate: null,
+            children: [{ title: "期限を確認", note: "", url: null, dueDate: null }],
+          },
+          { title: "充電器", note: "", url: null, dueDate: null, children: [] },
+        ],
       },
     });
 
-    expect(at(imported.items, 0).children).toEqual([]);
+    expect(imported.items.map((i) => [i.title, i.children.map((c) => c.title)])).toEqual([
+      ["パスポート", ["期限を確認"]],
+      ["充電器", []],
+    ]);
+    expect(new Set(ids(imported)).size).toBe(3);
+    expect(at(at(imported.items, 0).children, 0)).toMatchObject({
+      checked: false,
+      checkedAt: null,
+    });
   });
 
   it("duplicateChecklist は親子関係を保ち、すべてに新しい id を振ってチェック状態を引き継がない", async () => {
