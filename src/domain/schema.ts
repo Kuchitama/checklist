@@ -38,6 +38,13 @@ const isoDate = (s: string, ctx: z.RefinementCtx) => {
   if (!ok) ctx.addIssue({ code: "custom", params: { code: "invalid_date" } });
 };
 
+/** 項目とサブ項目を合わせて 500 件まで（データ設計書 1.2 節、5.2 節）。超過は path ["items"] の too_many */
+const MAX_ITEMS = 500;
+const totalItems = (items: { children: unknown[] }[], ctx: z.RefinementCtx) => {
+  const total = items.reduce((n, item) => n + 1 + item.children.length, 0);
+  if (total > MAX_ITEMS) ctx.addIssue({ code: "custom", params: { code: "too_many" } });
+};
+
 /** 項目とサブ項目に共通の欄（データ設計書 5.2 節） */
 const itemFields = {
   title: z.string().trim().min(1).superRefine(cpMax(200)),
@@ -47,14 +54,20 @@ const itemFields = {
   dueDate: z.string().superRefine(isoDate).nullable().default(null),
 };
 
-export const exportItemSchema = z.object(itemFields);
+/**
+ * サブ項目。未知のキーは無視するが、children だけは無視せず拒否する（空配列も拒否する）。
+ * 2 段以上のネストを黙って捨てると、書き出した側の項目が消えたことに気づけないため。
+ * キーがあれば z.never() の invalid_type になる（データ設計書 5.2 節）
+ */
+export const exportSubItemSchema = z.object({
+  ...itemFields,
+  children: z.never().optional(),
+});
 
-/** 項目とサブ項目を合わせて 500 件まで（データ設計書 1.2 節、5.2 節）。超過は path ["items"] の too_many */
-const MAX_ITEMS = 500;
-const totalItems = (items: { children: unknown[] }[], ctx: z.RefinementCtx) => {
-  const total = items.reduce((n, item) => n + 1 + item.children.length, 0);
-  if (total > MAX_ITEMS) ctx.addIssue({ code: "custom", params: { code: "too_many" } });
-};
+export const exportItemSchema = z.object({
+  ...itemFields,
+  children: z.array(exportSubItemSchema).default([]),
+});
 
 export const exportChecklistSchema = z.object({
   title: z.string().trim().min(1).superRefine(cpMax(100)),
@@ -63,12 +76,13 @@ export const exportChecklistSchema = z.object({
     .array(z.string().trim().min(1).superRefine(cpMax(30)))
     .max(20)
     .default([]),
-  items: z.array(exportItemSchema).max(500).default([]),
+  items: z.array(exportItemSchema).default([]).superRefine(totalItems),
 });
 
-export const exportFileV1Schema = z.object({
+/** version 1 専用のスキーマは持たない。読み込みで 1 → 2 に変換してから、これで検証する（データ設計書 5.3 節） */
+export const exportFileV2Schema = z.object({
   format: z.literal("checklist-export"),
-  version: z.literal(1),
+  version: z.literal(2),
   exportedAt: z.string().datetime(),
   checklist: exportChecklistSchema,
 });
@@ -129,12 +143,20 @@ const LIST_FIELDS: Record<string, string> = {
   checklist: "ファイル形式",
 };
 
-/** path の末尾の文字列要素を、親に items があるかどうかと合わせて日本語にする */
+/**
+ * path の末尾の文字列要素を、親に items があるかどうかと合わせて日本語にする（データ設計書 5.3.1 節）。
+ * children は、サブ項目の下にあるもの（2 段以上のネスト）を「サブ項目」、項目の下にあるもの（サブ項目の並び）を
+ * 「サブ項目の一覧」にする。項目の children の型違いに、ネストの文言を出さないため
+ */
 export function fieldName(path: (string | number)[]): string | undefined {
-  const last = path.findLast((p): p is string => typeof p === "string");
-  if (last === undefined) return undefined;
-  const underItems = path.slice(0, path.lastIndexOf(last)).includes("items");
-  return underItems ? ITEM_FIELDS[last] : LIST_FIELDS[last];
+  const lastAt = path.findLastIndex((p) => typeof p === "string");
+  if (lastAt < 0) return undefined;
+  const last = path[lastAt] as string;
+  const parents = path.slice(0, lastAt);
+  if (last === "children" && parents.includes("items")) {
+    return parents.includes("children") ? "サブ項目" : "サブ項目の一覧";
+  }
+  return parents.includes("items") ? ITEM_FIELDS[last] : LIST_FIELDS[last];
 }
 
 /** 画面設計書 6.1 節。（code, フィールド名）の組み合わせごとの文言 */
@@ -151,6 +173,7 @@ const MESSAGES: Record<string, string> = {
   "too_long:URL": "URL は 2000 文字以内です",
   "invalid_date:期限": "存在する日付を入力してください",
   "too_many:項目": "項目は 500 件までです（サブ項目を含む）",
+  "invalid_type:サブ項目": "サブ項目の下にはサブ項目を置けません",
   "invalid_type:ファイル形式": "ファイルの形式が正しくありません",
 };
 

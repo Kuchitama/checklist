@@ -1,0 +1,14 @@
+{
+  "format": "checklist-export",
+  "version": 2,
+  "exportedAt": "2026-12-01T03:00:00.000Z",
+  "checklist": {
+    "title": "深すぎるリスト",
+    "items": [
+      {
+        "title": "荷造り",
+        "children": [{ "title": "台所", "children": [{ "title": "食器" }] }]
+      }
+    ]
+  }
+}
