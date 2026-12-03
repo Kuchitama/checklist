@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { type ReactElement, StrictMode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { routes } from "@/app/router";
 import { ThemeProvider } from "@/app/ThemeProvider";
@@ -21,11 +21,16 @@ export function renderApp(path: string | string[] = "/") {
   return { router, ...renderInProviders(router) };
 }
 
-/** 本番（main.tsx）と同じプロバイダで包む */
+/**
+ * 本番（main.tsx）と同じプロバイダで包む。StrictMode も同じにし、state の updater や effect の
+ * 二重実行で結果が変わる実装（updater の中で ref を書き換えるなど）をテストで検出する
+ */
 function renderInProviders(router: Parameters<typeof RouterProvider>[0]["router"]) {
   return render(
-    <ThemeProvider>
-      <RouterProvider router={router} />
-    </ThemeProvider>,
+    <StrictMode>
+      <ThemeProvider>
+        <RouterProvider router={router} />
+      </ThemeProvider>
+    </StrictMode>,
   );
 }

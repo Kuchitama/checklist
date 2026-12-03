@@ -212,13 +212,16 @@ function useOptimisticToggle(checklist: Checklist) {
       }
     }
     if (done.length === 0) return;
+    // 失敗の記録は updater の外で取り出す。updater は StrictMode で二重に実行されることがあり、
+    // 中で ref を書き換えると 2 回目が成功扱いになる
+    const rollback = new Set(done.filter((id) => failed.current.delete(id)));
     // 成功時は、保存の完了が購読値の更新より先に届くことがあるので、反映済みでなければまだ消さない
     const snapshot = latest.current;
     update((next) => {
       for (const id of done) {
         const entry = next.get(id);
         // 失敗を含むときは直ちに DB の値へ巻き戻す
-        if (failed.current.delete(id) || !entry) {
+        if (rollback.has(id) || !entry) {
           next.delete(id);
           continue;
         }

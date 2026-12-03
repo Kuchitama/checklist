@@ -300,6 +300,26 @@ describe("詳細画面のサブ項目", () => {
       expect(error).toHaveBeenCalledTimes(1);
     });
 
+    it("2 つの行の保存が同時に失敗しても、どちらも DB の値に戻る（StrictMode で state の更新が二重に実行されても）", async () => {
+      const calls = holdToggles();
+      const { user } = await openDetail();
+
+      await user.click(box("寝室"));
+      await user.click(box("鍵の返却"));
+      expect(box("寝室")).toBeChecked();
+      expect(box("鍵の返却")).toBeChecked();
+
+      // 同じ tick で 2 つの失敗を返す。2 つ目の state の更新は 1 つ目の後に積まれ、StrictMode では二重に実行される
+      await act(async () => {
+        calls[0]?.reject(new DOMException("容量不足", "QuotaExceededError"));
+        calls[1]?.reject(new DOMException("容量不足", "QuotaExceededError"));
+      });
+
+      await waitFor(() => expect(box("寝室")).not.toBeChecked());
+      expect(box("鍵の返却")).not.toBeChecked();
+      expect(screen.getByText("2 / 5")).toBeInTheDocument();
+    });
+
     it("保存の完了が購読の更新より先に届いても、子と親は巻き戻らない", async () => {
       vi.mocked(toggleItem).mockResolvedValueOnce(undefined);
       const { user } = await openDetail();
