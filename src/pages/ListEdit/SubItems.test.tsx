@@ -208,6 +208,62 @@ describe("ListEdit のサブ項目（表示とメニュー）", () => {
   });
 });
 
+describe("ListEdit のサブ項目（段の変更と未完成の期限）", () => {
+  // jsdom の日付欄は判定を持たないので、ブラウザの validity.badInput（未完成の入力。value は空）を手で置く
+  const markBadInput = (input: HTMLElement) =>
+    Object.defineProperty(input, "validity", { value: { badInput: true }, configurable: true });
+  const message = messageFor("invalid_date", "期限");
+  const dueField = (name: string) => screen.getByLabelText(name, { selector: "input" });
+
+  it("期限が未完成の行は段を変えず、その期限欄にエラーを出してフォーカスする（行を作り直すと入力が消えるため）", async () => {
+    const { user } = await openEdit();
+    await user.click(screen.getByRole("button", { name: "項目 3 の詳細" }));
+    markBadInput(dueField("項目 3 の期限"));
+
+    await choose(user, "項目 3", "1 段下げる");
+
+    expect(rows().at(-1)).toBe("項目 3=鍵の返却");
+    await waitFor(() => expect(dueField("項目 3 の期限")).toHaveFocus());
+    expect(dueField("項目 3 の期限")).toHaveAccessibleDescription(message);
+    expect(levelStatus()).toHaveTextContent("");
+  });
+
+  it("「1 段上げる」で親が変わる後ろのサブ項目も確かめる。閉じた「詳細」の中なら開く", async () => {
+    const { user } = await openEdit();
+    const details = screen.getByRole("button", { name: "項目 2 のサブ項目 3 の詳細" });
+    await user.click(details);
+    const due = dueField("項目 2 のサブ項目 3 の期限");
+    markBadInput(due);
+    // 欄を離れたときに未完成の旗を記録する。閉じると欄はなくなり、旗で判定する
+    fireEvent.blur(due);
+    await user.click(details);
+
+    await choose(user, "項目 2 のサブ項目 2", "1 段上げる");
+
+    expect(rows()).toEqual([
+      "項目 1=転居届",
+      "項目 2=荷造り",
+      "項目 2 のサブ項目 1=台所",
+      "項目 2 のサブ項目 2=寝室",
+      "項目 2 のサブ項目 3=書斎",
+      "項目 3=鍵の返却",
+    ]);
+    await waitFor(() => expect(dueField("項目 2 のサブ項目 3 の期限")).toHaveFocus());
+    expect(dueField("項目 2 のサブ項目 3 の期限")).toHaveAccessibleDescription(message);
+  });
+
+  it("前にある兄弟や、作り直されない行の未完成の期限では止めない", async () => {
+    const { user } = await openEdit();
+    await user.click(screen.getByRole("button", { name: "項目 2 のサブ項目 1 の詳細" }));
+    markBadInput(dueField("項目 2 のサブ項目 1 の期限"));
+
+    await choose(user, "項目 2 のサブ項目 2", "1 段上げる");
+
+    expect(rows()[3]).toBe("項目 3=寝室");
+    await waitFor(() => expect(field("項目 3")).toHaveFocus());
+  });
+});
+
 describe("ListEdit のサブ項目（Enter と削除）", () => {
   it("項目のタイトルで Enter を押すと、サブ項目の後ろに項目を追加する", async () => {
     const { user } = await openEdit();

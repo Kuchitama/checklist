@@ -147,7 +147,7 @@ function emptyRow(depth: 0 | 1): Row {
 /** 段の操作を読み上げるときの行の呼び名。タイトルが空なら「項目」 */
 const nameOf = (row: Row) => (row.title.trim() === "" ? "項目" : `「${row.title}」`);
 
-/** 段 0 の行 index の、サブ項目の後ろの位置（次の項目の位置か末尾） */
+/** 行 index の後ろに続く段 1 の行の、さらに後ろの位置（次の項目の位置か末尾）。段 0 ならサブ項目の後ろ、段 1 なら後ろの兄弟の後ろ */
 function endOfGroup(rows: Row[], index: number): number {
   let end = index + 1;
   while (rows[end]?.depth === 1) end += 1;
@@ -382,6 +382,23 @@ function ListEditor(props: EditorProps) {
     if (action === "addChild") {
       insertRow(endOfGroup(rows, index), 1);
       setNotice("サブ項目を追加しました");
+      return;
+    }
+    // 段を変えると、その行と、上げた行の後ろの兄弟（親が変わる）は別の列へ移って作り直され、
+    // 日付欄の未完成の入力（value は空）が消える。そのまま期限なしで保存されないよう、段を変えずにその欄へエラーを出す
+    const remounted =
+      action === "indent" ? [row] : [row, ...rows.slice(index + 1, endOfGroup(rows, index))];
+    const bad = remounted.find(hasBadDueInput);
+    if (bad) {
+      if (!bad.expanded) updateRow(bad.key, { expanded: true });
+      setErrors((current) => ({
+        ...current,
+        rows: {
+          ...current.rows,
+          [bad.key]: { ...current.rows[bad.key], dueDate: messageFor("invalid_date", "期限") },
+        },
+      }));
+      setFocusTarget({ key: bad.key, field: "dueDate" });
       return;
     }
     // 段 1 の行は直前の段 0 の行のサブ項目なので、depth を変えるだけで、
