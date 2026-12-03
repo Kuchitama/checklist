@@ -40,6 +40,57 @@ test("機内モード: Service Worker の有効化後は、通信なしで再起
   await context.setOffline(false);
 });
 
+test("機内モード: サブ項目のチェックも通信なしで保存され、再読み込み後も残る（US-8）", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("まだチェックリストがありません")).toBeVisible();
+  // サブ項目を持つリストを読み込みで作る（作り方は flows.spec.ts の US-8 で確かめる）
+  const file = {
+    format: "checklist-export",
+    version: 2,
+    exportedAt: "2026-12-01T00:00:00.000Z",
+    checklist: {
+      title: "機内の荷物",
+      description: "",
+      tags: [],
+      items: [{ title: "機内持ち込み", children: [{ title: "上着" }, { title: "充電器" }] }],
+    },
+  };
+  await page.getByRole("link", { name: "ファイルを読み込む" }).click();
+  await page.getByLabel("ファイルを選択").setInputFiles({
+    name: "bag.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await page.getByRole("button", { name: "取り込む" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "機内の荷物" })).toBeVisible();
+
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "機内の荷物" })).toBeVisible();
+  expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+
+  await context.setOffline(true);
+  await page.reload();
+  const parent = page.getByRole("checkbox", { name: "機内持ち込み" });
+  await page.getByRole("checkbox", { name: "上着" }).check();
+  await page.getByRole("checkbox", { name: "充電器" }).check();
+  // 親のチェックと「すべて完了」は楽観更新でも出るので、DB の購読に反映された完了日時を待ってから再読み込みする。
+  // 親の完了日時は両方の子の保存が終わって初めて出る（子の完了日時の最大。データ設計書 4.4 節）
+  await expect(parent).toBeChecked();
+  await expect(page.getByText("すべて完了")).toBeVisible();
+  await expect(parent).toHaveAccessibleDescription(/完了 /);
+  await expect(page.getByText(/^完了 /)).toHaveCount(3);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "機内の荷物" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "上着" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "充電器" })).toBeChecked();
+  await expect(parent).toBeChecked();
+  await context.setOffline(false);
+});
+
 test("マニフェストが取得でき、ホーム画面に追加できる形式になっている", async ({ page }) => {
   await page.goto("/");
   const href = await page.locator('link[rel="manifest"]').getAttribute("href");

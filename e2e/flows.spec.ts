@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { backToIndex, chooseAction, createList } from "./helpers";
 
 /**
@@ -163,4 +163,134 @@ test("US-7: 増えたリストから、タグで絞り込み、キーワード�
   await expect(cards).toHaveCount(1);
   await page.getByRole("link", { name: /リリース手順/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "リリース手順" })).toBeVisible();
+});
+
+/** 編集画面の行の「⋯」メニュー（幅 360px ではボトムシート）から操作を選ぶ */
+async function chooseRowAction(page: Page, row: string, action: string): Promise<void> {
+  await page.getByRole("button", { name: `${row} の操作`, exact: true }).click();
+  await page
+    .getByRole("dialog", { name: `${row} の操作` })
+    .getByRole("button", { name: action })
+    .click();
+}
+
+test("US-8: 「荷造り」の下に部屋ごとのサブ項目を置き、すべて終わると「荷造り」も完了になる", async ({
+  page,
+}) => {
+  await page.getByRole("link", { name: "新規作成" }).first().click();
+  await page.getByRole("textbox", { name: /タイトル/ }).fill("引っ越し準備");
+  await page.getByRole("button", { name: "項目を追加" }).click();
+  await page.getByRole("textbox", { name: "項目 1", exact: true }).fill("荷造り");
+  // 「サブ項目を追加」で 1 つ目、タイトルの Enter で 2 つ目を作る
+  await chooseRowAction(page, "項目 1", "サブ項目を追加");
+  await expect(page.getByRole("textbox", { name: "項目 1 のサブ項目 1" })).toBeFocused();
+  await page.keyboard.type("台所");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "項目 1 のサブ項目 2" })).toBeFocused();
+  await page.keyboard.type("寝室");
+  // 項目として足した行を「1 段下げる」で 3 つ目のサブ項目にする
+  await page.getByRole("button", { name: "項目を追加" }).click();
+  await page.getByRole("textbox", { name: "項目 2", exact: true }).fill("書斎");
+  await chooseRowAction(page, "項目 2", "1 段下げる");
+  await expect(page.getByRole("textbox", { name: "項目 1 のサブ項目 3" })).toHaveValue("書斎");
+  await page.getByRole("button", { name: "項目を追加" }).click();
+  await page.getByRole("textbox", { name: "項目 2", exact: true }).fill("鍵の返却");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "引っ越し準備" })).toBeVisible();
+
+  // 進捗はサブ項目と、サブ項目を持たない項目だけを数える（4 件）
+  const parent = page.getByRole("checkbox", { name: "荷造り" });
+  const rooms = page.getByRole("list", { name: "「荷造り」のサブ項目" });
+  await expect(rooms.getByRole("checkbox")).toHaveCount(3);
+  await expect(page.getByText("0 / 4")).toBeVisible();
+
+  await rooms.getByRole("checkbox", { name: "台所" }).check();
+  await expect(page.getByText("1 / 4")).toBeVisible();
+  await expect(parent).not.toBeChecked();
+  expect(await parent.evaluate((box: HTMLInputElement) => box.indeterminate)).toBe(true);
+  await rooms.getByRole("checkbox", { name: "寝室" }).check();
+  await rooms.getByRole("checkbox", { name: "書斎" }).check();
+  // 最後の部屋で「荷造り」もチェック済みになる
+  await expect(parent).toBeChecked();
+  expect(await parent.evaluate((box: HTMLInputElement) => box.indeterminate)).toBe(false);
+  await expect(page.getByText("3 / 4")).toBeVisible();
+  await expect(page.getByText("3 / 3")).toBeVisible();
+
+  // 親を外すと子がすべて外れる
+  await parent.uncheck();
+  await expect(page.getByText("0 / 4")).toBeVisible();
+  for (const name of ["台所", "寝室", "書斎"]) {
+    await expect(rooms.getByRole("checkbox", { name })).not.toBeChecked();
+  }
+
+  // 親を押すと子がそろってチェックされ、リセットで全部外れる
+  await parent.check();
+  await page.getByRole("checkbox", { name: "鍵の返却" }).check();
+  await expect(page.getByText("すべて完了")).toBeVisible();
+  await chooseAction(page, "リセット");
+  await page
+    .getByRole("alertdialog", { name: "すべてのチェックを外しますか？" })
+    .getByRole("button", { name: "リセット" })
+    .click();
+  await expect(page.getByText("0 / 4")).toBeVisible();
+  await expect(parent).not.toBeChecked();
+  for (const name of ["台所", "寝室", "書斎"]) {
+    await expect(rooms.getByRole("checkbox", { name })).not.toBeChecked();
+  }
+});
+
+test("US-8 / US-4 / US-5: サブ項目を持つリストを書き出して読み込むと、親子関係を保ち未完了で取り込まれる", async ({
+  page,
+}) => {
+  await createList(page, "引っ越し準備", ["荷造り", "鍵の返却"]);
+  await page.getByRole("link", { name: "編集" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "リストを編集" })).toBeVisible();
+  await chooseRowAction(page, "項目 1", "サブ項目を追加");
+  await page.keyboard.type("台所");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("寝室");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "引っ越し準備" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "台所" }).check();
+  await expect(page.getByText("1 / 3")).toBeVisible();
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    chooseAction(page, "書き出し"),
+  ]);
+  const path = await download.path();
+  expect(path).not.toBeNull();
+  const exported = JSON.parse(await readFile(path as string, "utf8")) as {
+    checklist: { items: { title: string; children: { title: string }[] }[] };
+  };
+  expect(exported.checklist.items.map((i) => [i.title, i.children.map((c) => c.title)])).toEqual([
+    ["荷造り", ["台所", "寝室"]],
+    ["鍵の返却", []],
+  ]);
+
+  await chooseAction(page, "削除");
+  await page
+    .getByRole("alertdialog", { name: "「引っ越し準備」を削除しますか？" })
+    .getByRole("button", { name: "削除" })
+    .click();
+  await expect(page.getByText("まだチェックリストがありません")).toBeVisible();
+
+  await page.getByRole("link", { name: "ファイルを読み込む" }).click();
+  await page.getByLabel("ファイルを選択").setInputFiles({
+    name: "export.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(exported)),
+  });
+  // 項目数はサブ項目を含む。プレビューでもサブ項目を親の下に出す
+  await expect(page.getByText("項目 4 件")).toBeVisible();
+  await expect(page.getByRole("list", { name: "荷造り のサブ項目" })).toContainText("寝室");
+  await page.getByRole("button", { name: "取り込む" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "引っ越し準備" })).toBeVisible();
+  await expect(page.getByText("0 / 3")).toBeVisible();
+  const rooms = page.getByRole("list", { name: "「荷造り」のサブ項目" });
+  await expect(rooms.getByRole("checkbox")).toHaveCount(2);
+  for (const name of ["台所", "寝室"]) {
+    await expect(rooms.getByRole("checkbox", { name })).not.toBeChecked();
+  }
 });
