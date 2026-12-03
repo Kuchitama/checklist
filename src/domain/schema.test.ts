@@ -8,6 +8,7 @@ const item = (overrides: Partial<ChecklistItemInput> = {}): ChecklistItemInput =
   note: "",
   url: null,
   dueDate: null,
+  children: [],
   ...overrides,
 });
 
@@ -48,10 +49,68 @@ describe("validateChecklistInput", () => {
     ]);
   });
 
-  it("項目が 501 件なら too_many で拒否する", () => {
-    const items = Array.from({ length: 501 }, () => item());
+  const sub = { title: "サブ項目", note: "", url: null, dueDate: null };
+  const TOO_MANY = {
+    path: ["items"],
+    code: "too_many",
+    message: "項目は 500 件までです（サブ項目を含む）",
+  };
+
+  it.each([
+    ["項目 500 件", Array.from({ length: 500 }, () => item())],
+    ["項目 1 件 + サブ項目 499 件", [item({ children: Array.from({ length: 499 }, () => sub) })]],
+    [
+      "項目 250 件 + 各 1 件のサブ項目",
+      Array.from({ length: 250 }, () => item({ children: [sub] })),
+    ],
+  ])("項目とサブ項目を合わせて 500 件なら通す（%s）", (_, items) => {
+    expect(validateChecklistInput(makeChecklistInput({ items }))).toEqual([]);
+  });
+
+  it.each([
+    ["項目 501 件", Array.from({ length: 501 }, () => item())],
+    ["項目 1 件 + サブ項目 500 件", [item({ children: Array.from({ length: 500 }, () => sub) })]],
+    [
+      "項目 250 件 + 各 1 件のサブ項目 + 項目 1 件",
+      [...Array.from({ length: 250 }, () => item({ children: [sub] })), item()],
+    ],
+  ])("項目とサブ項目を合わせて 501 件なら too_many で拒否する（%s）", (_, items) => {
+    expect(validateChecklistInput(makeChecklistInput({ items }))).toEqual([TOO_MANY]);
+  });
+
+  it('サブ項目の欄の違反は path ["items", i, "children", j, 欄] で、項目と同じ文言にする', () => {
+    const items = [
+      item(),
+      item({
+        children: [
+          sub,
+          { ...sub, title: " " },
+          { ...sub, url: "ftp://example.com", dueDate: "2026-02-30" },
+          { ...sub, id: "sub-id", title: repeat("あ", 201) },
+        ],
+      }),
+    ];
     expect(validateChecklistInput(makeChecklistInput({ items }))).toEqual([
-      { path: ["items"], code: "too_many", message: "項目は 500 件までです" },
+      {
+        path: ["items", 1, "children", 1, "title"],
+        code: "required",
+        message: "項目名を入力してください（不要な行は削除してください）",
+      },
+      {
+        path: ["items", 1, "children", 2, "url"],
+        code: "invalid_url",
+        message: "http または https の URL を入力してください",
+      },
+      {
+        path: ["items", 1, "children", 2, "dueDate"],
+        code: "invalid_date",
+        message: "存在する日付を入力してください",
+      },
+      {
+        path: ["items", 1, "children", 3, "title"],
+        code: "too_long",
+        message: "項目名は 200 文字以内です",
+      },
     ]);
   });
 

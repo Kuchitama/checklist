@@ -19,14 +19,20 @@ import { createChecklist, getChecklist, updateChecklist } from "@/domain/checkli
 import { ChecklistValidationError } from "@/domain/errors";
 import { normalizeChecklistInput } from "@/domain/normalize";
 import { messageFor, validateChecklistInput } from "@/domain/schema";
-import type { Checklist, ChecklistInput, ValidationIssue } from "@/domain/types";
+import type {
+  Checklist,
+  ChecklistInput,
+  ChecklistSubItemInput,
+  ValidationIssue,
+} from "@/domain/types";
 import { ItemEditorRow, type ItemField, type ItemRowValue } from "./ItemEditorRow";
 
 /**
  * 項目の行。key は React の描画とフォーカス移動のための画面内だけの識別子。
  * id は既存項目だけが持つ（保存時にチェック状態を引き継ぐ。データ設計書 4.1 節）。
+ * children は既存のサブ項目。画面にはまだ出さないが、保存で消えないように行に持って渡す（Issue #87。編集は Issue #90）
  */
-type Row = ItemRowValue & { key: string; id?: string };
+type Row = ItemRowValue & { key: string; id?: string; children: ChecklistSubItemInput[] };
 
 /** 入力欄ごとのエラー文言。項目は行の key で引く（行の追加・削除で位置がずれても対応が崩れない） */
 type Errors = {
@@ -76,6 +82,13 @@ function rowsOf(checklist: Checklist): Row[] {
     note: item.note,
     url: item.url,
     dueDate: item.dueDate,
+    children: item.children.map(({ id, title, note, url, dueDate }) => ({
+      id,
+      title,
+      note,
+      url,
+      dueDate,
+    })),
     dueDateInvalid: false,
     // メモ・URL・期限のどれかに値があれば、初期状態で「詳細」を開く（画面設計書 3.3 節）
     expanded: item.note !== "" || item.url !== null || item.dueDate !== null,
@@ -92,8 +105,10 @@ function toErrors(issues: ValidationIssue[], rows: Row[]): Errors {
     else if (field === "tags") errors.tags ??= issue.message;
     else if (field === "items" && typeof index === "number") {
       const key = rows[index]?.key;
-      // id の不正（別の画面で消された項目など。データ設計書 4.1 節）は入力欄がないので、その行のタイトルに出す
-      const itemField = issue.path[2] === "id" ? "title" : issue.path[2];
+      // id の不正（別の画面で消された項目など。データ設計書 4.1 節）は入力欄がないので、その行のタイトルに出す。
+      // サブ項目の違反も、サブ項目の入力欄をまだ出さないので親の行のタイトルに出す（Issue #87）
+      const itemField =
+        issue.path[2] === "id" || issue.path[2] === "children" ? "title" : issue.path[2];
       if (key && typeof itemField === "string" && ITEM_FIELDS.includes(itemField as ItemField)) {
         errors.rows[key] ??= {};
         errors.rows[key][itemField as ItemField] ??= issue.message;
@@ -204,6 +219,7 @@ function ListEditor(props: EditorProps) {
       note: "",
       url: null,
       dueDate: null,
+      children: [],
       dueDateInvalid: false,
       expanded: false,
     };

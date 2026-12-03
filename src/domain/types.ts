@@ -12,7 +12,7 @@ export type Checklist = {
   description: string;
   /** 各 1〜30 文字。重複なし。最大 20 個 */
   tags: string[];
-  /** 配列の順序 = 表示順。最大 500 件 */
+  /** 配列の順序 = 表示順。サブ項目を含めて最大 500 件 */
   items: ChecklistItem[];
   /** ISO 8601（UTC） */
   createdAt: string;
@@ -21,7 +21,7 @@ export type Checklist = {
 };
 
 export type ChecklistItem = {
-  /** UUID v4。リスト内で一意 */
+  /** UUID v4。サブ項目を含めてリスト内で一意 */
   id: string;
   /** 1〜200 文字 */
   title: string;
@@ -31,10 +31,16 @@ export type ChecklistItem = {
   url: string | null;
   /** "YYYY-MM-DD"。暦として存在する日付 */
   dueDate: string | null;
+  /** サブ項目を持つ項目（親）は、子から決まる（データ設計書 4.4 節） */
   checked: boolean;
-  /** checked が false のとき必ず null */
+  /** checked が false のとき必ず null。親は子の checkedAt の最大値 */
   checkedAt: string | null;
+  /** サブ項目。配列の順序 = 表示順（データ設計書 1.3 節） */
+  children: ChecklistSubItem[];
 };
+
+/** サブ項目。その下にサブ項目は持たない（階層は 1 段まで。要件 FR-11、データ設計書 1.3.1 節） */
+export type ChecklistSubItem = Omit<ChecklistItem, "children">;
 
 /** 編集画面と読み込みから渡される、保存前のリスト（データ設計書 1.4 節） */
 export type ChecklistInput = {
@@ -51,7 +57,11 @@ export type ChecklistItemInput = {
   note: string;
   url: string | null;
   dueDate: string | null;
+  children: ChecklistSubItemInput[];
 };
+
+/** サブ項目の入力。id は既存の項目・サブ項目の id（段を上げ下げしても同じ id。データ設計書 1.4 節） */
+export type ChecklistSubItemInput = Omit<ChecklistItemInput, "children">;
 
 /** 書き出しファイル（仕様書 4 章、データ設計書 5.1 節）。チェック状態と id・時刻を含まない */
 export type ExportFile = {
@@ -83,7 +93,7 @@ export type ImportError =
   | { code: "VALIDATION"; issues: ValidationIssue[] };
 
 export type ValidationIssue = {
-  /** 例: ["title"], ["items", 3, "url"] */
+  /** 例: ["title"], ["items", 3, "url"], ["items", 3, "children", 0, "title"] */
   path: (string | number)[];
   code:
     | "required"
