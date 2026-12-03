@@ -24,6 +24,10 @@ type Props = {
   ids: string[];
   /** 行を from から to へ動かす（to は動かした後の位置） */
   onReorder: (from: number, to: number) => void;
+  /** 読み上げで行を指す名詞。項目の列は「項目」、サブ項目の列は「サブ項目」（画面設計書 8 章） */
+  label?: string;
+  /** 読み上げ領域の名前。1 画面に複数の列を置くときに区別する */
+  statusLabel?: string;
   children: ReactNode;
 };
 
@@ -31,8 +35,8 @@ type Props = {
  * ハンドルにフォーカスしたときに読み上げる操作説明（画面設計書 8 章）。
  * dnd-kit が各行の aria-describedby で指す要素に入る
  */
-const INSTRUCTIONS =
-  "並び替えるには、Space を押して項目を持ち上げ、上下の矢印キーで動かし、もう一度 Space を押して置きます。Esc で取り消します。";
+const instructions = (label: string) =>
+  `並び替えるには、Space を押して${label}を持ち上げ、上下の矢印キーで動かし、もう一度 Space を押して置きます。Esc で取り消します。`;
 
 /** dnd-kit 自身の読み上げ領域は aria-live="assertive" で変えられないため、何も流さず、下の polite の領域で読み上げる */
 const SILENT: Announcements = {
@@ -48,7 +52,13 @@ const SILENT: Announcements = {
  * キーボードは Space で持ち上げ → ↑↓ で移動 → Space で確定、Esc で取り消し。
  * 操作中の位置は aria-live="polite" で日本語で読み上げる（画面設計書 8 章）。
  */
-export function SortableList({ ids, onReorder, children }: Props) {
+export function SortableList({
+  ids,
+  onReorder,
+  label = "項目",
+  statusLabel = "並び替え",
+  children,
+}: Props) {
   const sensors = useSensors(
     useSensor(MouseSensor),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
@@ -63,7 +73,7 @@ export function SortableList({ ids, onReorder, children }: Props) {
 
   const onDragStart = ({ active }: DragStartEvent) => {
     lastPosition.current = position(active.id);
-    setAnnouncement(`項目 ${lastPosition.current} を持ち上げました`);
+    setAnnouncement(`${label} ${lastPosition.current} を持ち上げました`);
   };
   const onDragOver = ({ active, over }: DragOverEvent) => {
     if (!over) return;
@@ -72,7 +82,9 @@ export function SortableList({ ids, onReorder, children }: Props) {
     if (to === lastPosition.current) return;
     lastPosition.current = to;
     setAnnouncement(
-      from === to ? `項目 ${from} は元の位置です` : `項目 ${from} を ${to} 番目に移動しました`,
+      from === to
+        ? `${label} ${from} は元の位置です`
+        : `${label} ${from} を ${to} 番目に移動しました`,
     );
   };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -81,8 +93,8 @@ export function SortableList({ ids, onReorder, children }: Props) {
     if (from !== to) onReorder(from - 1, to - 1);
     setAnnouncement(
       from === to
-        ? `項目 ${from} を元の位置に置きました`
-        : `項目 ${from} を ${to} 番目に置きました`,
+        ? `${label} ${from} を元の位置に置きました`
+        : `${label} ${from} を ${to} 番目に置きました`,
     );
   };
   const onDragCancel = () => {
@@ -96,7 +108,7 @@ export function SortableList({ ids, onReorder, children }: Props) {
         collisionDetection={closestCenter}
         accessibility={{
           announcements: SILENT,
-          screenReaderInstructions: { draggable: INSTRUCTIONS },
+          screenReaderInstructions: { draggable: instructions(label) },
         }}
         onDragStart={onDragStart}
         onDragOver={onDragOver}
@@ -109,7 +121,7 @@ export function SortableList({ ids, onReorder, children }: Props) {
       </DndContext>
       <p
         role="status"
-        aria-label="並び替え"
+        aria-label={statusLabel}
         aria-live="polite"
         aria-atomic="true"
         className="sr-only"

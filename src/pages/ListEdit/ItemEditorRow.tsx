@@ -1,8 +1,16 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { cn } from "cn";
-import { ChevronRight, GripVertical, Trash2 } from "lucide-react";
-import { type KeyboardEvent, useRef } from "react";
+import {
+  ChevronRight,
+  GripVertical,
+  IndentDecrease,
+  IndentIncrease,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { ActionMenu, type ActionMenuItem } from "@/components/ActionMenu";
 import { AutoTextarea } from "@/components/AutoTextarea";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +18,18 @@ import { Label } from "@/components/ui/label";
 
 /** 項目の入力欄の名前。エラーとフォーカスの対応に使う */
 export type ItemField = "title" | "note" | "url" | "dueDate";
+
+/** フォーカスを移す先として登録する要素。入力欄と削除ボタン（確認ダイアログを閉じた後に戻す） */
+export type RowElement = ItemField | "remove";
+
+/** 「⋯」メニューの操作（画面設計書 3.3 節）。addChild はサブ項目を追加、indent は 1 段下げる、outdent は 1 段上げる */
+export type RowAction = "addChild" | "indent" | "outdent";
+
+const ACTIONS: Record<RowAction, Omit<ActionMenuItem, "onSelect">> = {
+  addChild: { label: "サブ項目を追加", icon: <Plus aria-hidden="true" />, movesFocus: true },
+  indent: { label: "1 段下げる", icon: <IndentIncrease aria-hidden="true" />, movesFocus: true },
+  outdent: { label: "1 段上げる", icon: <IndentDecrease aria-hidden="true" />, movesFocus: true },
+};
 
 export type ItemRowValue = {
   title: string;
@@ -25,32 +45,43 @@ export type ItemRowValue = {
 type Props = {
   /** 行の識別子。SortableList に渡した ids の要素と同じもの */
   rowKey: string;
-  index: number;
+  /** 部品の名前の元（「項目 3」「項目 3 のサブ項目 2」）。スクリーンリーダーで段が分かるようにする */
+  label: string;
+  /** 段。0 は項目、1 はサブ項目 */
+  depth: 0 | 1;
   value: ItemRowValue;
   errors: Partial<Record<ItemField, string>>;
-  /** 入力欄をフォーカス用に登録する */
-  registerRef: (field: ItemField, element: HTMLElement | null) => void;
+  /** 「⋯」メニューに出す操作。使える操作だけを渡す */
+  menu: RowAction[];
+  /** 入力欄と削除ボタンをフォーカス用に登録する */
+  registerRef: (field: RowElement, element: HTMLElement | null) => void;
   onChange: (patch: Partial<ItemRowValue>) => void;
   onRemove: () => void;
+  onMenu: (action: RowAction) => void;
   onTitleKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  /** 行の下に入れ子で出すもの（項目のサブ項目の列） */
+  children?: ReactNode;
 };
 
 /**
- * 編集画面の項目行（画面設計書 3.3 節、4 章の ItemEditorRow）。
- * ドラッグハンドル、タイトルと削除ボタン、「詳細」の開閉、開いたときの補足メモ・URL・期限の入力欄。
+ * 編集画面の項目行（画面設計書 3.3 節、4 章の ItemEditorRow）。項目とサブ項目に共通。
+ * ドラッグハンドル、タイトル、「⋯」メニュー、削除ボタン、「詳細」の開閉、開いたときの補足メモ・URL・期限の入力欄。
  * SortableList の中で使い、ハンドルから並び替えを始める。
  */
 export function ItemEditorRow({
   rowKey,
-  index,
+  label,
+  depth,
   value,
   errors,
+  menu,
   registerRef,
   onChange,
   onRemove,
+  onMenu,
   onTitleKeyDown,
+  children,
 }: Props) {
-  const n = index + 1;
   const id = (field: ItemField) => `item-${rowKey}-${field}`;
   const errorId = (field: ItemField) => `${id(field)}-error`;
   const detailsId = `item-${rowKey}-details`;
@@ -63,7 +94,7 @@ export function ItemEditorRow({
   // 役割説明（aria-roledescription）の既定は英語の "sortable" なので日本語にする（要件 NFR-08、画面設計書 8 章）
   const sortable = useSortable({
     id: rowKey,
-    attributes: { roleDescription: "並び替えできる項目" },
+    attributes: { roleDescription: depth === 1 ? "並び替えできるサブ項目" : "並び替えできる項目" },
   });
   // 挿入位置の線。持ち上げた行が上から来るなら自分の下、下から来るなら自分の上に出す（画面設計書 3.3 節）
   const insertion =
@@ -99,7 +130,7 @@ export function ItemEditorRow({
           ref={sortable.setActivatorNodeRef}
           variant="ghost"
           size="icon"
-          aria-label={`項目 ${n} を並び替え`}
+          aria-label={`${label} を並び替え`}
           className={cn("touch-none", sortable.isDragging ? "cursor-grabbing" : "cursor-grab")}
           {...sortable.attributes}
           {...sortable.listeners}
@@ -109,7 +140,7 @@ export function ItemEditorRow({
         {/* min-w-0 がないと、ハンドルと削除ボタンを足したときに入力欄が画面幅からはみ出す */}
         <Input
           ref={(element) => registerRef("title", element)}
-          aria-label={`項目 ${n}`}
+          aria-label={label}
           className="min-w-0 flex-1"
           value={value.title}
           aria-invalid={errors.title ? true : undefined}
@@ -117,7 +148,17 @@ export function ItemEditorRow({
           onChange={(event) => onChange({ title: event.target.value })}
           onKeyDown={onTitleKeyDown}
         />
-        <Button variant="ghost" size="icon" aria-label={`項目 ${n} を削除`} onClick={onRemove}>
+        <ActionMenu
+          label={`${label} の操作`}
+          items={menu.map((action) => ({ ...ACTIONS[action], onSelect: () => onMenu(action) }))}
+        />
+        <Button
+          ref={(element) => registerRef("remove", element)}
+          variant="ghost"
+          size="icon"
+          aria-label={`${label} を削除`}
+          onClick={onRemove}
+        >
           <Trash2 aria-hidden="true" />
         </Button>
       </div>
@@ -126,7 +167,7 @@ export function ItemEditorRow({
       <Button
         variant="ghost"
         className="ml-11 self-start"
-        aria-label={`項目 ${n} の詳細`}
+        aria-label={`${label} の詳細`}
         aria-expanded={value.expanded}
         aria-controls={detailsId}
         onClick={() => onChange({ expanded: !value.expanded })}
@@ -142,7 +183,7 @@ export function ItemEditorRow({
             <AutoTextarea
               id={id("note")}
               ref={(element) => registerRef("note", element)}
-              aria-label={`項目 ${n} の補足メモ`}
+              aria-label={`${label} の補足メモ`}
               value={value.note}
               minRows={2}
               maxRows={10}
@@ -157,7 +198,7 @@ export function ItemEditorRow({
             <Input
               id={id("url")}
               ref={(element) => registerRef("url", element)}
-              aria-label={`項目 ${n} の URL`}
+              aria-label={`${label} の URL`}
               inputMode="url"
               value={value.url ?? ""}
               placeholder="https://"
@@ -177,7 +218,7 @@ export function ItemEditorRow({
                   registerRef("dueDate", element);
                 }}
                 type="date"
-                aria-label={`項目 ${n} の期限`}
+                aria-label={`${label} の期限`}
                 value={value.dueDate ?? ""}
                 aria-invalid={errors.dueDate ? true : undefined}
                 aria-describedby={described("dueDate")}
@@ -186,7 +227,7 @@ export function ItemEditorRow({
               />
               <Button
                 variant="ghost"
-                aria-label={`項目 ${n} の期限をクリア`}
+                aria-label={`${label} の期限をクリア`}
                 onClick={() => {
                   // value が空のままだと React は DOM を書き換えないので、未完成の入力は直接消す
                   if (dueRef.current) dueRef.current.value = "";
@@ -200,6 +241,7 @@ export function ItemEditorRow({
           </div>
         </div>
       )}
+      {children}
     </li>
   );
 }

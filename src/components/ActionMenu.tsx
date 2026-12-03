@@ -22,8 +22,11 @@ export type ActionMenuItem = {
   icon: ReactNode;
   /** 取り消せない操作（削除など）は赤で出す */
   danger?: boolean;
-  /** 選ぶと確認ダイアログを開く項目。閉じるときにトリガーへフォーカスを戻さず、ダイアログに受け渡す */
-  opensDialog?: boolean;
+  /**
+   * 選ぶとフォーカスを別の場所へ移す項目（確認ダイアログを開く、編集画面で行の段を変えるなど）。
+   * 閉じるときにトリガーへフォーカスを戻さず、移した先に任せる
+   */
+  movesFocus?: boolean;
   onSelect: () => void;
 };
 
@@ -40,12 +43,16 @@ type Props = {
 export function ActionMenu({ label = "操作メニュー", items }: Props) {
   const wide = useMediaQuery("(min-width: 640px)");
   const [open, setOpen] = useState(false);
-  // 確認ダイアログを開く項目を選んで閉じたときだけ、トリガーへフォーカスを戻さない（ダイアログが受け取る）。
-  // それ以外（書き出しなど）やキャンセルでは、キーボード操作を続けられるようトリガーへ戻す
-  const handoff = useRef(false);
+  // フォーカスを移す項目（確認ダイアログを開くなど）を選んで閉じたときだけ、トリガーへフォーカスを戻さない（移した先が受け取る）。
+  // それ以外（書き出しなど）やキャンセルでは、キーボード操作を続けられるようトリガーへ戻す。
+  // 中身は閉じた後に実行する操作（ドロップダウンは開いている間フォーカスを中に閉じ込めるので、閉じる前に移しても戻される）
+  const handoff = useRef<(() => void) | null>(null);
   const onCloseAutoFocus = (event: Event) => {
-    if (handoff.current) event.preventDefault();
-    handoff.current = false;
+    const run = handoff.current;
+    handoff.current = null;
+    if (!run) return;
+    event.preventDefault();
+    run();
   };
   const trigger = (
     <Button variant="ghost" size="icon" aria-label={label}>
@@ -65,8 +72,8 @@ export function ActionMenu({ label = "操作メニュー", items }: Props) {
               className="min-h-11"
               variant={item.danger ? "destructive" : "default"}
               onSelect={() => {
-                handoff.current = item.opensDialog === true;
-                item.onSelect();
+                if (item.movesFocus) handoff.current = item.onSelect;
+                else item.onSelect();
               }}
             >
               {item.icon}
@@ -93,7 +100,8 @@ export function ActionMenu({ label = "操作メニュー", items }: Props) {
               // 開いたら最初の項目にフォーカスする（画面設計書 5.1 節）
               autoFocus={index === 0}
               onClick={() => {
-                handoff.current = item.opensDialog === true;
+                // ボトムシートは閉じるとすぐにフォーカスの閉じ込めを解くので、操作はその場で実行し、トリガーへ戻さないだけにする
+                handoff.current = item.movesFocus ? () => undefined : null;
                 setOpen(false);
                 item.onSelect();
               }}
