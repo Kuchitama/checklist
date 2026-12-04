@@ -33,7 +33,7 @@ description: コード変更（差分、ブランチ、PR）の詳しい説明�
 1. `main` から `docs/explain-diff-<slug>` のブランチを切る。説明する PR のブランチには入れない（1 つの PR は 1 つの目的。CLAUDE.md 5 章 6）。
 2. ファイルを `public/explain-diff/YYYY-MM-DD-<slug>.html` に置く。日付は今日の日付（時系列に並べるため）、`<slug>` は英小文字・数字・ハイフンだけにする。例: `public/explain-diff/2026-10-27-pr-79-input-borders.html`
 3. 一覧 `public/explain-diff/index.html` の `<ul>` の先頭に `<li><a href="./<ファイル名>">YYYY-MM-DD <説明の題名></a></li>` を加える。最初の 1 件を加えるときは「まだありません。」の段落を消す。対応は `src/explainDiff.test.ts` が確かめる。
-4. `pnpm verify` を通して PR を作る。`main` にマージされると、GitHub Pages の <https://kuchitama.github.io/checklist/explain-diff/> に載る。
+4. `pnpm verify` を通して PR を作る。CI が緑で、自動レビューの指摘に対応し終え、判断を仰ぐ事項がなければ、エージェントがマージしてよい（CLAUDE.md 5 章 7）。`main` にマージされると、GitHub Pages の <https://kuchitama.github.io/checklist/explain-diff/> に載る。
 
 ## 出典
 
