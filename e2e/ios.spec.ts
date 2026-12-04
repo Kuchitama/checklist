@@ -72,3 +72,48 @@ test("スクロールした編集画面で、ボトムシートの「サブ項�
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "項目 7 のサブ項目 2" })).toHaveValue("");
 });
+
+/** 画面の右端を指で下へなぞる（ページを上へスクロールする操作）。なぞる前と後の scrollY を返す */
+async function swipeDown(page: Page): Promise<[number, number]> {
+  const before = await page.evaluate(() => window.scrollY);
+  const cdp = await page.context().newCDPSession(page);
+  // 項目の行（並び替えのつまみ）にかからない右端の余白をなぞる
+  const x = 352;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: 150 }] });
+  for (let step = 1; step <= 10; step++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y: 150 + step * 20 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+  await page.waitForTimeout(300);
+  return [before, await page.evaluate(() => window.scrollY)];
+}
+
+test("ボトムシートを開いている間は背後をタッチでスクロールしても動かず、キャンセルで閉じた後も元の位置のまま", async ({
+  page,
+}) => {
+  await page.getByRole("textbox", { name: /タイトル/ }).fill("引っ越し準備");
+  for (let i = 1; i <= 8; i++) {
+    await page.getByRole("button", { name: "項目を追加" }).click();
+  }
+  const trigger = page.getByRole("button", { name: "項目 4 の操作", exact: true });
+  await trigger.scrollIntoViewIfNeeded();
+  // シートがなければ、同じなぞり方でページがスクロールする（なぞり方が効いていることの確認）
+  const [start, scrolled] = await swipeDown(page);
+  expect(start).toBeGreaterThan(0);
+  expect(scrolled).toBeLessThan(start);
+  await page.evaluate((y) => window.scrollTo(0, y), start);
+
+  await trigger.tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  // 開くアニメーションが終わってからなぞる
+  await page.waitForTimeout(600);
+  expect(await swipeDown(page)).toEqual([start, start]);
+
+  await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).tap();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(start);
+});
