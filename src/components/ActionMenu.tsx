@@ -86,7 +86,12 @@ export function ActionMenu({ label = "操作メニュー", items }: Props) {
   }
 
   return (
-    <Drawer open={open} onOpenChange={setOpen}>
+    // repositionInputs を切ると、vaul の iOS 向けのスクロール処理（usePreventScroll）も止まる。
+    // それは iOS のときだけ、シートを押している間にスクロールの固定を外して元の位置へ戻し、離すと先頭へ戻す。
+    // ホーム画面アプリ（standalone）では body を固定しないのでページが実際に動き、指のわずかな移動が
+    // 下へのスワイプと判定されてシートが閉じ、項目が実行されなかった（e2e/ios.spec.ts）。
+    // シートに入力欄はないので入力欄の位置合わせは要らず、スクロールの固定は Radix の Dialog が行う
+    <Drawer open={open} onOpenChange={setOpen} repositionInputs={false}>
       <DrawerTrigger asChild>{trigger}</DrawerTrigger>
       <DrawerContent onCloseAutoFocus={onCloseAutoFocus}>
         <DrawerTitle className="sr-only">{label}</DrawerTitle>

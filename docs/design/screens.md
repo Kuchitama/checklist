@@ -2,7 +2,7 @@
 
 - 作成日: 2026-10-22
 - ステータス: 確定（2026-10-25 レビュー完了）
-- 改訂: 2026-12-02 サブ項目（3.1〜3.4 節、4 章、5 章、6.1 節、8 章。M6）。2026-12-03 3.2 節のサブ項目の字下げを 32px に（Issue #89）。同日 編集画面の実装で決めた細部（3.3 節、4 章、8 章。Issue #90）
+- 改訂: 2026-12-02 サブ項目（3.1〜3.4 節、4 章、5 章、6.1 節、8 章。M6）。2026-12-03 3.2 節のサブ項目の字下げを 32px に（Issue #89）。同日 編集画面の実装で決めた細部（3.3 節、4 章、8 章。Issue #90）。2026-12-04 4 章の ActionMenu のボトムシートで vaul の iOS 向けのスクロール処理を切る（iOS のホーム画面アプリで項目が実行されない不具合）
 - 関連文書: [要件定義書](../requirements.md)、[仕様書](../spec.md)（5 章、7 章、8 章）、[データ設計書](./data.md)
 
 本書は仕様書 5 章（画面仕様）、7 章（PWA）、8 章（テーマ）を、実装者がそのまま画面とコンポーネントに落とせる粒度まで確定する。仕様書と食い違う記述があれば仕様書を直してから本書を直す。
@@ -373,7 +373,7 @@ shadcn/ui のテーマトークンを CSS 変数として `src/index.css` に定
 | `ItemEditorRow` | 編集の項目行（ハンドル、入力、メニュー、詳細開閉）。サブ項目にも同じ部品を使う。行が編集するのは `children` 以外の欄で、親子の並びは画面の行の並びと段（`depth`）で持ち、保存時に `ChecklistItemInput.children` を組み立てる | `item: ChecklistSubItemInput`（項目とサブ項目に共通の欄。データ設計書 1.4 節）, `depth: 0 \| 1`, `label`（「項目 3」「項目 3 のサブ項目 2」）, `menu: ("addChild" \| "indent" \| "outdent")[]`, `errors?`, `expanded` | `onChange(item)`, `onRemove()`, `onEnter()`, `onToggleExpand()`, `onMenu(action)` |
 | `SortableList` | dnd-kit のラッパ。行は `children` として渡し、各行が `useSortable` でハンドルを持つ。項目の列と、親ごとのサブ項目の列で別々に使う（列をまたいだ移動はしない） | `ids: string[]`, `label`（読み上げの名詞。「項目」または「サブ項目」）, `statusLabel`（読み上げ領域の名前。既定は「並び替え」）, `children` | `onReorder(from, to)` |
 | `ConfirmDialog` | 確認ダイアログ | `open`, `title`, `message`, `confirmLabel`, `danger?`, `confirmInput?: string`（一致するまで確定不可） | `onConfirm`, `onCancel` |
-| `ActionMenu` | 「…」メニュー（ボトムシート／ドロップダウン） | `label?`, `items: {label, icon, danger?, movesFocus?, onSelect}[]`。`movesFocus` は選ぶとフォーカスを別の場所へ移す項目（確認ダイアログを開く、段を変える）で、閉じてもトリガーへ戻さない。ドロップダウンは開いている間フォーカスを中に閉じ込めるので、この項目の `onSelect` は閉じた後（`onCloseAutoFocus`）に呼ぶ | なし |
+| `ActionMenu` | 「…」メニュー（ボトムシート／ドロップダウン） | `label?`, `items: {label, icon, danger?, movesFocus?, onSelect}[]`。`movesFocus` は選ぶとフォーカスを別の場所へ移す項目（確認ダイアログを開く、段を変える）で、閉じてもトリガーへ戻さない。ドロップダウンは開いている間フォーカスを中に閉じ込めるので、この項目の `onSelect` は閉じた後（`onCloseAutoFocus`）に呼ぶ。ボトムシートは vaul の `repositionInputs` を `false` にする（シートに入力欄はない）。既定の `true` では vaul が iOS のときだけ、シートを押している間にスクロールの固定を外して元の位置へ戻し、離すと先頭へ戻す。iOS のホーム画面アプリ（standalone）では body を固定しないのでページが実際に動き、指のわずかな移動が下へのスワイプと判定されてシートが閉じ、項目が実行されなかった。スクロールの固定は Radix の Dialog が行う（`e2e/ios.spec.ts`） | なし |
 | `Toast` | 下部通知 | `message`, `actionLabel?`, `duration?` | `onAction?` |
 | `EmptyState` | 空状態 | `message`, `actions?: ReactNode` | なし |
 | `ErrorState` | 読み取り失敗 | `message` | `onRetry` |
