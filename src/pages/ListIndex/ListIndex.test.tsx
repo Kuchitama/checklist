@@ -14,6 +14,13 @@ vi.mock("@/domain/checklists", async (importOriginal) => {
   return { ...actual, searchChecklists: vi.fn(actual.searchChecklists) };
 });
 
+/** リンク（カードのタイトル）を含むカード（一覧の 1 行）。タグや進捗はリンクの外にある */
+const cardOf = (link: HTMLElement) => {
+  const card = link.closest("li");
+  if (!card) throw new Error("カードがない");
+  return card;
+};
+
 const item = (id: string, checked: boolean): ChecklistItem => ({
   id,
   title: `項目 ${id}`,
@@ -91,7 +98,7 @@ describe("ListIndex", () => {
     expect(screen.getByRole("link", { name: "新規作成" })).toHaveAttribute("href", "/lists/new");
   });
 
-  it("カードにタグ・進捗・更新日時を出し、カード全体を詳細へのリンクにする", async () => {
+  it("カードにタグ・進捗・更新日時を出し、タイトルを詳細へのリンクにする（リンクの ::after をカード全体に広げる）", async () => {
     await db.checklists.put(
       makeChecklist({
         id: "list-1",
@@ -104,9 +111,12 @@ describe("ListIndex", () => {
 
     renderWithRouter(<ListIndex />);
 
-    const card = await screen.findByRole("link", { name: /リリース手順/ });
-    expect(card).toHaveAttribute("href", "/lists/list-1");
-    const c = within(card);
+    const link = await screen.findByRole("link", { name: "リリース手順" });
+    expect(link).toHaveAttribute("href", "/lists/list-1");
+    // カード全体を覆う ::after（jsdom は描画しないので、クラスで確かめる。実ブラウザでの押下は E2E）
+    expect(link).toHaveClass("after:absolute", "after:inset-0");
+    expect(link.closest("h2")).not.toBeNull();
+    const c = within(cardOf(link));
     expect(c.getByText("仕事")).toBeInTheDocument();
     expect(c.getByText("リリース")).toBeInTheDocument();
     expect(c.getByText("月次")).toBeInTheDocument();
@@ -125,7 +135,7 @@ describe("ListIndex", () => {
 
     renderWithRouter(<ListIndex />);
 
-    const card = await screen.findByRole("link", { name: /引っ越し準備/ });
+    const card = cardOf(await screen.findByRole("link", { name: "引っ越し準備" }));
     expect(within(card).getByText("2 / 5")).toBeInTheDocument();
     expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
   });
@@ -138,10 +148,10 @@ describe("ListIndex", () => {
 
     renderWithRouter(<ListIndex />);
 
-    const done = await screen.findByRole("link", { name: /完了済み/ });
+    const done = cardOf(await screen.findByRole("link", { name: "完了済み" }));
     expect(within(done).getByText("すべて完了")).toBeInTheDocument();
     expect(within(done).getByText("2 / 2")).toBeInTheDocument();
-    const empty = screen.getByRole("link", { name: /項目なし/ });
+    const empty = cardOf(screen.getByRole("link", { name: "項目なし" }));
     expect(within(empty).queryByText("すべて完了")).not.toBeInTheDocument();
     expect(within(empty).getByText("0 / 0")).toBeInTheDocument();
   });
