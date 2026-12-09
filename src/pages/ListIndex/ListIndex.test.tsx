@@ -114,7 +114,7 @@ describe("ListIndex", () => {
     const link = await screen.findByRole("link", { name: "リリース手順" });
     expect(link).toHaveAttribute("href", "/lists/list-1");
     // カード全体を覆う ::after（jsdom は描画しないので、クラスで確かめる。実ブラウザでの押下は E2E）
-    expect(link).toHaveClass("after:absolute", "after:inset-0");
+    expect(link).toHaveClass("after:absolute", "after:-inset-px");
     expect(link.closest("h2")).not.toBeNull();
     const c = within(cardOf(link));
     expect(c.getByText("仕事")).toBeInTheDocument();

@@ -33,8 +33,9 @@ export function ChecklistCard({ checklist, menu }: Props) {
         <h2 className="truncate text-base font-bold">
           <Link
             to={`/lists/${checklist.id}`}
-            // フォーカスリングはカードの外周に出す（has-[a:focus-visible]）。forced-colors では透明の outline が位置を示す
-            className="outline-hidden after:absolute after:inset-0 after:rounded-lg after:content-['']"
+            // フォーカスリングはカードの外周に出す（has-[a:focus-visible]）。forced-colors では透明の outline が位置を示す。
+            // ::after は枠線まで覆い（-inset-px）、後に描かれる進捗バー（relative）より上、メニュー（z-10）より下に重ねる（z-1）
+            className="outline-hidden after:absolute after:-inset-px after:z-1 after:rounded-lg after:content-['']"
           >
             {checklist.title}
           </Link>

@@ -88,6 +88,8 @@ describe("カードの構造（画面設計書 3.1 節）", () => {
     // スクロールしてもヘッダーや右下の固定ボタンより前に出ない（jsdom は重なりを描かないので実ブラウザでも確かめた）
     expect(button.parentElement).toHaveClass("relative", "z-10");
     expect(link.closest("li")?.firstElementChild).toHaveClass("isolate");
+    // リンクの ::after は後に描かれる進捗バーより上に重ねる（カードのどこを押しても進むことは e2e/card.spec.ts）
+    expect(link).toHaveClass("after:z-1", "after:-inset-px");
 
     await user.click(button);
     expect(await screen.findByRole("dialog", { name: "リリース手順 の操作" })).toBeInTheDocument();

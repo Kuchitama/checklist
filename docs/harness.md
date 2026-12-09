@@ -11,7 +11,7 @@
 | 層 | 仕組み | 場所 | 導入 |
 | --- | --- | --- | --- |
 | H-1 検証 | `pnpm verify`（`biome ci` → `tsc --noEmit` → `vitest run` → `vite build`）が唯一の合格判定。CI も同じコマンドを呼ぶ | `package.json`、`.github/workflows/ci.yml` | M0 |
-| H-1 E2E | `pnpm verify:e2e`（Playwright、Chromium）。ビルドして `vite preview` に対して `e2e/` のシナリオ（US-1、US-4/5、US-6/7、オフライン、テーマ）を実行する。`verify` には含めず、CI で `verify` の後に別工程で実行し、失敗時は `playwright-report/` を保存する | `playwright.config.ts`、`e2e/`、`.github/workflows/ci.yml` | M5（Issue #68） |
+| H-1 E2E | `pnpm verify:e2e`（Playwright、Chromium）。ビルドして `vite preview` に対して `e2e/` のシナリオ（US-1、US-4/5、US-6/7、オフライン、テーマ、一覧のカードの押せる範囲）を実行する。`verify` には含めず、CI で `verify` の後に別工程で実行し、失敗時は `playwright-report/` を保存する | `playwright.config.ts`、`e2e/`、`.github/workflows/ci.yml` | M5（Issue #68） |
 | H-2 約束事 | 文書の優先順位、既定値、作業手順、レビュー対応の型、禁止事項 | `CLAUDE.md` | H |
 | H-3 Git フック | pre-commit で変更ファイルを Biome 整形、pre-push で `pnpm verify`。`pnpm install` 時の `prepare` で有効化 | `lefthook.yml` | H |
 | H-3 Claude Code フック | セッション開始時に `pnpm install --frozen-lockfile` で依存をロックファイルに同期（`prepare` で lefthook も有効化）。Bash の禁止コマンド（フックの迂回、テスト削除、main への force push、npm / npx / yarn）を拒否。編集後に Biome 整形 | `.claude/settings.json`、`.claude/hooks/` | H |
