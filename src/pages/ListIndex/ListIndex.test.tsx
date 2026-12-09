@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
-import { searchChecklists } from "@/domain/checklists";
+import { moveChecklist, searchChecklists } from "@/domain/checklists";
 import type { ChecklistItem } from "@/domain/types";
 import { makeChecklist, makeWithSubItems } from "@/test/fixtures";
 import { renderApp, renderWithRouter } from "@/test/render";
@@ -36,20 +36,42 @@ describe("ListIndex", () => {
     expect(await screen.findByText("まだチェックリストがありません")).toBeInTheDocument();
   });
 
-  it("保存済みリストのタイトルを updatedAt の降順で表示する", async () => {
+  it("保存済みリストのタイトルを並び順（position の昇順。updatedAt の順ではない）で表示する", async () => {
     await db.checklists.bulkPut([
-      makeChecklist({ id: "a", title: "朝のルーティン", updatedAt: "2026-10-01T00:00:00.000Z" }),
-      makeChecklist({ id: "b", title: "リリース手順", updatedAt: "2026-10-03T00:00:00.000Z" }),
-      makeChecklist({ id: "c", title: "旅行の持ち物", updatedAt: "2026-10-02T00:00:00.000Z" }),
+      makeChecklist({
+        id: "a",
+        title: "朝のルーティン",
+        position: 1,
+        updatedAt: "2026-10-01T00:00:00.000Z",
+      }),
+      makeChecklist({
+        id: "b",
+        title: "リリース手順",
+        position: 2,
+        updatedAt: "2026-10-03T00:00:00.000Z",
+      }),
+      makeChecklist({
+        id: "c",
+        title: "旅行の持ち物",
+        position: 0,
+        updatedAt: "2026-10-02T00:00:00.000Z",
+      }),
     ]);
 
     renderWithRouter(<ListIndex />);
 
     const list = await screen.findByRole("list", { name: "チェックリスト一覧" });
-    const titles = within(list)
-      .getAllByRole("heading", { level: 2 })
-      .map((h) => h.textContent);
-    expect(titles).toEqual(["リリース手順", "旅行の持ち物", "朝のルーティン"]);
+    const titles = () =>
+      within(list)
+        .getAllByRole("heading", { level: 2 })
+        .map((h) => h.textContent);
+    expect(titles()).toEqual(["旅行の持ち物", "朝のルーティン", "リリース手順"]);
+
+    // 並びを変えると（別のタブでの並び替えも）購読で表示が追従する
+    await moveChecklist("b", 0);
+    await waitFor(() =>
+      expect(titles()).toEqual(["リリース手順", "旅行の持ち物", "朝のルーティン"]),
+    );
   });
 
   it("リストが 0 件なら新規作成への導線を出し、右下の新規作成ボタンは出さない", async () => {

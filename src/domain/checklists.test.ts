@@ -38,7 +38,7 @@ describe("listChecklists", () => {
     expect(await listChecklists()).toEqual([]);
   });
 
-  it("updatedAt の降順で返す", async () => {
+  it("position が同じなら updatedAt の降順で返す（position の順は order.test.ts）", async () => {
     await db.checklists.bulkPut([
       makeChecklist({ id: "a", title: "古い", updatedAt: "2026-10-01T00:00:00.000Z" }),
       makeChecklist({ id: "b", title: "新しい", updatedAt: "2026-10-03T00:00:00.000Z" }),
@@ -105,6 +105,8 @@ describe("createChecklist", () => {
       ],
       createdAt: "2026-10-23T01:02:03.004Z",
       updatedAt: "2026-10-23T01:02:03.004Z",
+      // リストが 0 件なので先頭の値は 0（データ設計書 4.5 節。並びの詳細は order.test.ts）
+      position: 0,
     });
     const [first, second] = created.items.map((i) => i.id);
     expect(first).not.toBe(second);
@@ -718,7 +720,7 @@ describe("searchChecklists（データ設計書 4.3 節）", () => {
   const ids = async (query: string, tags: string[] = []) =>
     (await searchChecklists(query, tags)).map((c) => c.id);
 
-  it("検索語もタグも空なら全件を updatedAt 降順で返す", async () => {
+  it("検索語もタグも空なら全件を一覧の並び（ここでは position が同じなので updatedAt 降順）で返す", async () => {
     await seed();
     expect(await ids("")).toEqual(["release", "travel", "morning"]);
     expect(await ids("   　 ")).toEqual(["release", "travel", "morning"]);
