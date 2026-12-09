@@ -26,7 +26,9 @@ export function ChecklistCard({ checklist, menu }: Props) {
   const shownTags = checklist.tags.slice(0, MAX_TAGS);
   const hiddenTags = checklist.tags.length - shownTags.length;
   return (
-    <div className="relative flex gap-2 rounded-lg border bg-card p-4 text-card-foreground hover:bg-accent has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-primary has-[a:focus-visible]:ring-offset-2 has-[a:focus-visible]:ring-offset-background">
+    // isolate: リンクの ::after とメニューの重なり（z-10）をカードの中に閉じる。ないと、スクロールでヘッダーや
+    // 右下の固定ボタンの下に来たメニューがそれらより前に出て、押したつもりの操作がメニューを開く
+    <div className="relative isolate flex gap-2 rounded-lg border bg-card p-4 text-card-foreground hover:bg-accent has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-primary has-[a:focus-visible]:ring-offset-2 has-[a:focus-visible]:ring-offset-background">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <h2 className="truncate text-base font-bold">
           <Link

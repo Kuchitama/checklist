@@ -84,8 +84,10 @@ describe("カードの構造（画面設計書 3.1 節）", () => {
     const button = menuButton("リリース手順");
     expect(link).not.toContainElement(button);
     expect(within(link).queryByRole("button")).not.toBeInTheDocument();
-    // メニューはリンクの ::after より上に重ねる
+    // メニューはリンクの ::after より上に重ねる。重なりはカードの中に閉じ（isolate）、
+    // スクロールしてもヘッダーや右下の固定ボタンより前に出ない（jsdom は重なりを描かないので実ブラウザでも確かめた）
     expect(button.parentElement).toHaveClass("relative", "z-10");
+    expect(link.closest("li")?.firstElementChild).toHaveClass("isolate");
 
     await user.click(button);
     expect(await screen.findByRole("dialog", { name: "リリース手順 の操作" })).toBeInTheDocument();
