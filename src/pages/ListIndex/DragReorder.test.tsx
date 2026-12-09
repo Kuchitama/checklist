@@ -75,7 +75,7 @@ beforeEach(() => {
   ) {
     const item = this.parentElement;
     const inIndex = item?.parentElement?.getAttribute("aria-label") === "チェックリスト一覧";
-    if (!item || item.tagName !== "LI" || !inIndex) return original.call(this);
+    if (item?.tagName !== "LI" || !inIndex) return original.call(this);
     const top = Array.from(item.parentElement?.children ?? []).indexOf(item) * CARD_HEIGHT;
     return {
       x: 0,
