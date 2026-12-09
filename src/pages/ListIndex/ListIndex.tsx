@@ -8,6 +8,7 @@ import { ChecklistCard } from "@/components/ChecklistCard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LoadErrorState } from "@/components/LoadErrorState";
 import { SearchBox } from "@/components/SearchBox";
+import { SortableList } from "@/components/SortableList";
 import { TagFilter } from "@/components/TagFilter";
 import { Button } from "@/components/ui/button";
 import { listChecklists, searchChecklists } from "@/domain/checklists";
@@ -169,17 +170,30 @@ function ListIndexContent() {
             : "選択したタグを持つリストはありません"}
         </p>
       ) : (
-        // 右下の固定ボタンに最後のカードが隠れないよう、下に余白を取る
-        <ul aria-label="チェックリスト一覧" className="flex flex-col gap-3 pb-20">
-          {visible.map((checklist, index) => (
-            <li key={checklist.id}>
-              <ChecklistCard
-                checklist={checklist}
-                menu={sortable ? menuFor(checklist, index) : undefined}
-              />
-            </li>
-          ))}
-        </ul>
+        // ドラッグの並び替え（画面設計書 3.1 節）。絞り込み中も包んだままにし（カードは sortable にせず、ハンドルを出さない）、
+        // 条件が変わっても一覧を作り直さない。置いた結果の読み上げは SortableList の「リストの並び替え」が行う
+        <SortableList
+          ids={visible.map((checklist) => checklist.id)}
+          onReorder={(from, to) => {
+            const moved = visible[from];
+            if (moved) move(moved.id, to);
+          }}
+          label="リスト"
+          statusLabel="リストの並び替え"
+        >
+          {/* 右下の固定ボタンに最後のカードが隠れないよう、下に余白を取る */}
+          <ul aria-label="チェックリスト一覧" className="flex flex-col gap-3 pb-20">
+            {visible.map((checklist, index) => (
+              <li key={checklist.id}>
+                <ChecklistCard
+                  checklist={checklist}
+                  sortable={sortable}
+                  menu={sortable ? menuFor(checklist, index) : undefined}
+                />
+              </li>
+            ))}
+          </ul>
+        </SortableList>
       )}
       <p
         role="status"

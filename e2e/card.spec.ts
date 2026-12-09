@@ -5,7 +5,7 @@ import { backToIndex, createList } from "./helpers";
  * 一覧のカードは、タイトルのリンクの ::after をカード全体に広げて、どこを押しても詳細へ進む（画面設計書 3.1 節）。
  * 重なりは jsdom では描かれないので、実ブラウザで確かめる（PR #113）
  */
-test("カードの「⋯」以外のどこを押しても、そのリストの詳細へ進む", async ({ page }) => {
+test("カードのハンドルと「⋯」以外のどこを押しても、そのリストの詳細へ進む", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("まだチェックリストがありません")).toBeVisible();
   await createList(page, "前のリスト", ["項目"]);
@@ -17,15 +17,18 @@ test("カードの「⋯」以外のどこを押しても、そのリストの�
   const link = card.getByRole("link", { name: "リリース手順" });
   const menu = card.getByRole("button", { name: "リリース手順 の操作" });
   await expect(menu).toBeVisible();
+  await expect(card.getByRole("button", { name: "リリース手順 を並び替え" })).toBeVisible();
 
-  // カードの中（枠線を含む）を 8px 間隔でなぞり、「⋯」の上以外はすべてタイトルのリンクに当たることを確かめる
+  // カードの中（枠線を含む）を 8px 間隔でなぞり、ハンドルと「⋯」の上以外はすべてタイトルのリンクに当たることを確かめる
   const hits = await card.evaluate((li) => {
     const box = li.firstElementChild?.getBoundingClientRect();
     if (!box) throw new Error("カードがありません");
     const misses: string[] = [];
     let linkHits = 0;
-    let menuHits = 0;
-    const menuButton = li.querySelector('button[aria-label="リリース手順 の操作"]');
+    const buttons = ["リリース手順 を並び替え", "リリース手順 の操作"].map((name) =>
+      li.querySelector(`button[aria-label="${name}"]`),
+    );
+    const hitButton = new Map(buttons.map((button) => [button, 0]));
     const radius = Number.parseFloat(
       getComputedStyle(li.firstElementChild as Element).borderTopLeftRadius,
     );
@@ -37,17 +40,22 @@ test("カードの「⋯」以外のどこを押しても、そのリストの�
         if (dx * dx + dy * dy > radius * radius) continue;
         const hit = document.elementFromPoint(x, y);
         // ボタンの丸めた角の外側は、ボタンを包む要素に当たる（同じ大きさで、ほかの丸いボタンと同じ）
-        if (hit && menuButton && (menuButton.contains(hit) || hit === menuButton.parentElement))
-          menuHits++;
-        else if (hit?.closest("a")?.textContent === "リリース手順") linkHits++;
+        const button = buttons.find(
+          (b) => hit && b && (b.contains(hit) || hit === b.parentElement),
+        );
+        if (button) {
+          hitButton.set(button, (hitButton.get(button) ?? 0) + 1);
+        } else if (hit?.closest("a")?.textContent === "リリース手順") linkHits++;
         else misses.push(`${Math.round(x)},${Math.round(y)} ${hit?.tagName} ${hit?.className}`);
       }
     }
-    return { misses, linkHits, menuHits };
+    return { misses, linkHits, eachButton: [...hitButton.values()] };
   });
   expect(hits.misses).toEqual([]);
   expect(hits.linkHits).toBeGreaterThan(0);
-  expect(hits.menuHits).toBeGreaterThan(0);
+  // ハンドルと「⋯」のどちらにも当たる（リンクの下に隠れていない）
+  expect(hits.eachButton).toHaveLength(2);
+  expect(hits.eachButton.every((count) => count > 0)).toBe(true);
 
   // 進捗バー・タグ・「更新」の行の上を実際に押しても詳細へ進む。上にリンクが重なっているので、
   // locator.click() は要素が隠れているとして押さないため、座標をマウスで押す
