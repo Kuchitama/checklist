@@ -148,23 +148,26 @@ describe("useListOrder（画面設計書 5.5 節）", () => {
     expect(t.shown()).toBe("bcad");
   });
 
-  it("保存に失敗したら、DB の並びに巻き戻してトーストを出す", async () => {
+  it("保存に失敗したら、トーストを出し、DB を読み直してその並びに巻き戻す", async () => {
     const t = setup("abcd");
     t.move("c", 0);
     expect(t.shown()).toBe("cabd");
 
     t.moves[0]?.d.reject(new Error("QuotaExceededError"));
     await flush();
-
-    expect(t.shown()).toBe("abcd");
     expect(toast.error).toHaveBeenCalledTimes(1);
     expect(toast.error).toHaveBeenCalledWith("保存できませんでした。空き容量を確認してください", {
       duration: 5000,
     });
-    expect(t.reloads).toHaveLength(0);
+
+    // DB を読み直し、その並び（失敗した移動は入っていない）に巻き戻す
+    expect(t.reloads).toHaveLength(1);
+    t.reloads[0]?.resolve(snapshot("abcd"));
+    await flush();
+    expect(t.shown()).toBe("abcd");
   });
 
-  it("2 回のうち 1 回目だけ失敗したら、2 回目の完了を待ってから DB の並びに巻き戻す", async () => {
+  it("2 回のうち 1 回目だけ失敗したら、2 回目の完了を待ってから DB を読み直して巻き戻す", async () => {
     const t = setup("abcd");
     t.move("d", 0); // dabc（失敗する）
     t.move("b", 0); // bdac
@@ -175,18 +178,48 @@ describe("useListOrder（画面設計書 5.5 節）", () => {
     expect(t.shown()).toBe("bdac");
     expect(toast.error).toHaveBeenCalledTimes(1);
 
-    // 2 回目は成功し、DB は b を先頭にした並び（1 回目は保存されていない）
-    t.deliver("bacd");
-    t.moves[1]?.d.resolve();
-    await flush();
-    expect(t.shown()).toBe("bacd");
     expect(t.reloads).toHaveLength(0);
 
-    // 次の操作では失敗を引きずらない
+    // 2 回目は成功し、DB は b を先頭にした並び（1 回目は保存されていない）。読み直して巻き戻す
+    t.moves[1]?.d.resolve();
+    await flush();
+    expect(t.reloads).toHaveLength(1);
+    t.reloads[0]?.resolve(snapshot("bacd"));
+    await flush();
+    expect(t.shown()).toBe("bacd");
+    t.deliver("bacd");
+    expect(t.shown()).toBe("bacd");
+
+    // 次の操作でも、保存の後に読み直して合流する
     t.move("a", 0);
     t.moves[2]?.d.resolve();
     await flush();
+    expect(t.reloads).toHaveLength(2);
+    t.reloads[1]?.resolve(snapshot("abcd"));
+    await flush();
+    expect(t.shown()).toBe("abcd");
+  });
+
+  it("1 回目は成功し 2 回目が失敗して、1 回目の購読値がまだ届いていなくても、1 回目の移動を取り消して見せない", async () => {
+    const t = setup("abcd");
+    t.move("c", 0); // cabd（成功する）
+    t.move("d", 0); // dcab（失敗する）
+
+    // 1 回目は保存済みだが、その購読値はまだ届いていない（購読値は abcd のまま）
+    t.moves[0]?.d.resolve();
+    t.moves[1]?.d.reject(new Error("QuotaExceededError"));
+    await flush();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    // 購読値（abcd）に戻すと、成功した 1 回目まで取り消したように見える。DB を読み直して合流する
+    expect(t.shown()).not.toBe("abcd");
     expect(t.reloads).toHaveLength(1);
+
+    t.reloads[0]?.resolve(snapshot("cabd"));
+    await flush();
+    expect(t.shown()).toBe("cabd");
+
+    t.deliver("cabd");
+    expect(t.shown()).toBe("cabd");
   });
 
   it("保存中に別のタブでリストが増えたら（id の集合が変わったら）、すぐに DB の並びを出す", async () => {

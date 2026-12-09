@@ -38,9 +38,8 @@ export function useListOrder(all: Checklist[] | undefined, deps: ListOrderDeps =
   // 最後に描画した購読値と表示の並び。読み直しの結果を受け取るときと、動かすときに使う
   const allRef = useRef(all);
   const shownIdsRef = useRef<string[]>([]);
-  // 完了していない保存の数、その間の失敗、動かした回数（古い読み直しの結果を捨てるため）
+  // 完了していない保存の数と、動かした回数（古い読み直しの結果を捨てるため）
   const pending = useRef(0);
-  const failed = useRef(false);
   const generation = useRef(0);
 
   const apply = useCallback((next: string[] | null, synced: Checklist[] | null = null) => {
@@ -108,22 +107,15 @@ export function useListOrder(all: Checklist[] | undefined, deps: ListOrderDeps =
   const settle = useCallback(
     (ok: boolean) => {
       pending.current -= 1;
-      if (!ok) {
-        failed.current = true;
-        // 失敗ごとに出す（画面設計書 5.3 節）
-        toast.error(SAVE_FAILED, { duration: 5000 });
-      }
+      // 失敗ごとに出す（画面設計書 5.3 節）
+      if (!ok) toast.error(SAVE_FAILED, { duration: 5000 });
       if (pending.current > 0) return;
-      // 手順 3: 失敗があれば DB の並びに巻き戻す
-      if (failed.current) {
-        failed.current = false;
-        apply(null);
-        return;
-      }
-      // 手順 4: 保存がすべて終わったら DB を読み直して最終値に合流する（別のタブが先に並びを変えていても固まらない）
+      // 手順 3・4: 保存がすべて終わったら、失敗の有無を問わず DB を読み直して最終値に合流する。失敗した操作は
+      // DB に入っていないので、結果が巻き戻した並びになる。購読値に戻すだけにすると、成功した保存の購読値が
+      // まだ届いていないとき、その移動まで取り消したように見える。別のタブが先に並びを変えていても固まらない
       reload(generation.current);
     },
-    [apply, reload],
+    [reload],
   );
 
   const move = useCallback(
