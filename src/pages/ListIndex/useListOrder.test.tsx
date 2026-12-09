@@ -236,6 +236,28 @@ describe("useListOrder（画面設計書 5.5 節）", () => {
     expect(t.shown()).toBe("abc");
   });
 
+  it("読み直しの最中に別のタブの保存の購読値が届いたら、読み直しをやり直し、古い読み直しの結果で上書きしない", async () => {
+    const t = setup("abc");
+    t.move("c", 0); // cab
+    t.moves[0]?.d.resolve();
+    await flush();
+    expect(t.reloads).toHaveLength(1);
+
+    // 読み直しの読み取りの後に別のタブが acb を保存し、その購読値が読み直しの完了より先に届く
+    t.deliver("acb");
+    t.reloads[0]?.resolve(snapshot("cab"));
+    await flush();
+    // 古い結果（cab）では合流せず、読み直しをやり直す
+    expect(t.reloads).toHaveLength(2);
+
+    t.reloads[1]?.resolve(snapshot("acb"));
+    await flush();
+    expect(t.shown()).toBe("acb");
+    // 合流した後は購読値に従う
+    t.deliver("bac");
+    expect(t.shown()).toBe("bac");
+  });
+
   it("読み直しの後、購読値が楽観表示と一致しなくても、新しい購読値が届けばそれに従う", async () => {
     const t = setup("abc");
     t.move("c", 0);

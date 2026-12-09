@@ -76,6 +76,35 @@ export function useListOrder(all: Checklist[] | undefined, deps: ListOrderDeps =
     if (syncedFrom !== null && (all !== syncedFrom || sameSequence(ids, order))) apply(null);
   }, [all, order, syncedFrom, apply]);
 
+  /**
+   * DB を読み直し、結果を order にする（手順 4）。読み直しを始めた時点の購読値を syncedFrom に覚え、
+   * これと別の購読値が届いたら購読値に戻す（手順 5）。読み直しの最中に購読値が変わったら（別のタブの保存）、
+   * 結果がその保存より古いことがあるので、読み直しをやり直す
+   */
+  const reload = useCallback(
+    (started: number) => {
+      const from = allRef.current;
+      deps.reload().then(
+        (fresh) => {
+          // 読み直しの間に次を動かしていたら、その保存の読み直しに任せる
+          if (started !== generation.current) return;
+          if (allRef.current !== from) {
+            reload(started);
+            return;
+          }
+          apply(
+            fresh.map((c) => c.id),
+            from ?? null,
+          );
+        },
+        () => {
+          if (started === generation.current) apply(null);
+        },
+      );
+    },
+    [apply, deps],
+  );
+
   const settle = useCallback(
     (ok: boolean) => {
       pending.current -= 1;
@@ -92,22 +121,9 @@ export function useListOrder(all: Checklist[] | undefined, deps: ListOrderDeps =
         return;
       }
       // 手順 4: 保存がすべて終わったら DB を読み直して最終値に合流する（別のタブが先に並びを変えていても固まらない）
-      const started = generation.current;
-      deps.reload().then(
-        (fresh) => {
-          if (started !== generation.current) return;
-          apply(
-            fresh.map((c) => c.id),
-            allRef.current ?? null,
-          );
-        },
-        () => {
-          // 読み直しの間に次を動かしていたら、その保存に任せる
-          if (started === generation.current) apply(null);
-        },
-      );
+      reload(generation.current);
     },
-    [apply, deps],
+    [apply, reload],
   );
 
   const move = useCallback(
