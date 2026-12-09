@@ -117,3 +117,72 @@ test("ボトムシートを開いている間は背後をタッチでスクロ�
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(start);
 });
+
+test("スクロールした一覧で、カードのボトムシートの「上へ移動」を指で押すと実行され、保存される（M7）", async ({
+  page,
+}) => {
+  // 画面がスクロールするまでリストを置く。一覧を開いてアプリに DB を作らせてから直接書き、開き直す
+  // （編集画面は DB を開かないので、先に開くと空の DB ができてしまう）
+  await page.goto("/#/");
+  await expect(page.getByText("まだチェックリストがありません")).toBeVisible();
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("checklist");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction("checklists", "readwrite");
+    for (let i = 1; i <= 8; i++) {
+      tx.objectStore("checklists").put({
+        id: `list-${i}`,
+        title: `リスト ${i}`,
+        description: "",
+        tags: [],
+        items: [],
+        position: i - 1,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      });
+    }
+    await new Promise((resolve) => {
+      tx.oncomplete = resolve;
+    });
+    db.close();
+  });
+  await page.reload();
+  const titles = page.getByRole("list", { name: "チェックリスト一覧" }).getByRole("heading");
+  await expect(titles).toHaveCount(8);
+  const trigger = page.getByRole("button", { name: "リスト 8 の操作" });
+  await trigger.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  await trigger.tap();
+  await tapWithJitter(page, "上へ移動");
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(titles.nth(6)).toHaveText("リスト 8");
+  await expect(titles.nth(7)).toHaveText("リスト 7");
+  // 保存の完了（DB の position）を待ってから、開き直しても保たれることを確かめる
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            const request = indexedDB.open("checklist");
+            request.onsuccess = () => {
+              const get = request.result
+                .transaction("checklists")
+                .objectStore("checklists")
+                .get("list-8");
+              get.onsuccess = () => {
+                resolve(get.result.position);
+                request.result.close();
+              };
+            };
+          }),
+      ),
+    )
+    .toBe(6);
+  await page.reload();
+  await expect(titles.nth(6)).toHaveText("リスト 8");
+});
