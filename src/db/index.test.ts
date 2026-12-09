@@ -10,6 +10,7 @@ const sample: Checklist = {
   items: [],
   createdAt: "2026-10-23T00:00:00.000Z",
   updatedAt: "2026-10-23T00:00:00.000Z",
+  position: 0,
 };
 
 describe("db", () => {

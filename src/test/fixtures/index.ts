@@ -9,6 +9,8 @@ export function makeChecklist(overrides: Partial<Checklist> & Pick<Checklist, "i
     items: [],
     createdAt: "2026-10-01T00:00:00.000Z",
     updatedAt: "2026-10-01T00:00:00.000Z",
+    // 一覧の並び。同じ値なら updatedAt の降順（データ設計書 4.5 節）。並びを確かめるテストは明示する
+    position: 0,
     ...overrides,
   };
 }
