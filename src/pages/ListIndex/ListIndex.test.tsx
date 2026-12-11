@@ -178,14 +178,14 @@ describe("ListIndex のエラー状態", () => {
   it("読み取りに失敗したら案内と再試行ボタンを表示し、再試行で一覧を読み直す", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await db.checklists.put(makeChecklist({ id: "r", title: "再試行で見えるリスト" }));
-    const orderBy = vi.spyOn(db.checklists, "orderBy").mockImplementation(() => {
-      throw new Error("一時的な読み取り失敗");
-    });
+    const toArray = vi
+      .spyOn(db.checklists, "toArray")
+      .mockRejectedValue(new Error("一時的な読み取り失敗"));
 
     renderWithRouter(<ListIndex />);
 
     expect(await screen.findByText("リストを読み込めませんでした")).toBeInTheDocument();
-    orderBy.mockRestore();
+    toArray.mockRestore();
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
 
     expect(
@@ -195,11 +195,9 @@ describe("ListIndex のエラー状態", () => {
 
   it("DB を開けない環境では保存できない旨と対処を表示し、再試行ボタンは出さない", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(db.checklists, "orderBy").mockImplementation(() => {
-      const error = new Error("IndexedDB を開けません");
-      error.name = "OpenFailedError";
-      throw error;
-    });
+    const error = new Error("IndexedDB を開けません");
+    error.name = "OpenFailedError";
+    vi.spyOn(db.checklists, "toArray").mockRejectedValue(error);
 
     renderWithRouter(<ListIndex />);
 

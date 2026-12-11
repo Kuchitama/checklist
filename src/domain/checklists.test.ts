@@ -769,9 +769,9 @@ describe("searchChecklists（データ設計書 4.3 節）", () => {
   });
 
   it("DB の読み取り失敗は呼び出し元へ伝える", async () => {
-    vi.spyOn(db.checklists, "orderBy").mockImplementation(() => {
-      throw new DOMException("読み取り失敗", "UnknownError");
-    });
+    vi.spyOn(db.checklists, "toArray").mockRejectedValue(
+      new DOMException("読み取り失敗", "UnknownError"),
+    );
     await expect(searchChecklists("a", [])).rejects.toBeInstanceOf(DOMException);
     vi.restoreAllMocks();
   });

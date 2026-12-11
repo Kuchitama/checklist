@@ -323,6 +323,73 @@ describe("moveChecklist（データ設計書 4.5 節）", () => {
   });
 });
 
+/**
+ * position を持たないリスト（M7 より前の版のタブが、v3 への移行の後に作ったもの）。
+ * Dexie 4 は宣言より新しい版の DB も開くので、前の版のタブは移行の後も position なしで書き込める（Issue #118）
+ */
+const withoutPosition = (overrides: Parameters<typeof makeChecklist>[0]) => {
+  const { position: _, ...list } = makeChecklist(overrides);
+  return list as unknown as ReturnType<typeof makeChecklist>;
+};
+
+describe("position を持たないリストも一覧に出す（Issue #118）", () => {
+  const seedMixed = () =>
+    db.checklists.bulkPut([
+      makeChecklist({ id: "a", title: "朝のルーティン", position: 0, updatedAt: BEFORE }),
+      makeChecklist({ id: "b", title: "リリース手順", position: 1, updatedAt: BEFORE }),
+      withoutPosition({ id: "x", title: "旅行の持ち物", updatedAt: "2026-10-03T00:00:00.000Z" }),
+      withoutPosition({ id: "y", title: "引っ越し準備", updatedAt: "2026-10-04T00:00:00.000Z" }),
+    ]);
+
+  it("listChecklists は position のないリストも返し、先頭に updatedAt の降順で置く", async () => {
+    await seedMixed();
+    expect(await ids()).toEqual(["y", "x", "a", "b"]);
+  });
+
+  it("searchChecklists も position のないリストを返す", async () => {
+    await seedMixed();
+    expect((await searchChecklists("旅行", [])).map((c) => c.id)).toEqual(["x"]);
+    expect((await searchChecklists("", [])).map((c) => c.id)).toEqual(["y", "x", "a", "b"]);
+  });
+
+  it("新規作成は position のないリストより上に置き、position のないリストには今の並びのまま値を振る", async () => {
+    await seedMixed();
+    const created = await createChecklist(makeChecklistInput({ title: "新しいリスト" }));
+
+    expect(await ids()).toEqual([created.id, "y", "x", "a", "b"]);
+    const stored = await db.checklists.orderBy("position").toArray();
+    expect(stored.map((c) => c.id)).toEqual([created.id, "y", "x", "a", "b"]);
+    // position を振ったリストもほかの欄は変えない
+    expect((await db.checklists.get("y"))?.updatedAt).toBe("2026-10-04T00:00:00.000Z");
+    // 値を持っていたリストは書き換えない
+    expect((await db.checklists.get("a"))?.position).toBe(0);
+  });
+
+  it("position のないリストだけのときも、新規作成を先頭に置く", async () => {
+    await db.checklists.put(withoutPosition({ id: "x", updatedAt: BEFORE }));
+    const created = await createChecklist(makeChecklistInput({ title: "新しいリスト" }));
+
+    expect(await ids()).toEqual([created.id, "x"]);
+    expect((await db.checklists.orderBy("position").toArray()).map((c) => c.id)).toEqual([
+      created.id,
+      "x",
+    ]);
+  });
+
+  it("moveChecklist で position のないリストも動かせ、全件に値が振られる", async () => {
+    await seedMixed();
+    await moveChecklist("y", 3);
+
+    expect(await ids()).toEqual(["x", "a", "b", "y"]);
+    expect((await db.checklists.orderBy("position").toArray()).map((c) => c.id)).toEqual([
+      "x",
+      "a",
+      "b",
+      "y",
+    ]);
+  });
+});
+
 describe("ほかの操作は position を変えない", () => {
   beforeEach(async () => {
     await seedFour();

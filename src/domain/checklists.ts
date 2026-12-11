@@ -38,26 +38,52 @@ const freshItem = (item: ItemContent & { children: ItemContent[] }): ChecklistIt
   syncParent({ ...freshSubItem(item), children: item.children.map(freshSubItem) });
 
 /**
- * 一覧の並び（データ設計書 4.5 節）。position の昇順。同じ値は不変条件で起きないが、
- * 壊れたデータでも順が揺れないよう updatedAt の降順、さらに id の昇順で決める。
- * id の昇順は比べない: IndexedDB のインデックスは同じキーを主キー（id）の昇順で返し、sort は安定なので、そのまま残る
+ * position を持つか。M7 より前の版のタブが v3 への移行の後に作ったリストは持たない
+ * （Dexie 4 は宣言より新しい版の DB も開くため。データ設計書 4.5 節、Issue #118）
  */
-const byPosition = (a: Checklist, b: Checklist) =>
-  a.position - b.position || (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
+const hasPosition = (list: Checklist) =>
+  typeof list.position === "number" && Number.isFinite(list.position);
 
-/** すべてのリストを一覧の並び（position の昇順。データ設計書 4.5 節）で返す */
+const byUpdatedDesc = (a: Checklist, b: Checklist) =>
+  a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0;
+
+/**
+ * 一覧の並び（データ設計書 4.5 節）。position の昇順。position のないリストは先頭に updatedAt の降順で置く。
+ * 同じ値は不変条件で起きないが、壊れたデータでも順が揺れないよう updatedAt の降順、さらに id の昇順で決める。
+ * id の昇順は比べない: toArray は主キー（id）の昇順で返し、sort は安定なので、そのまま残る
+ */
+const byPosition = (a: Checklist, b: Checklist) => {
+  const placedA = hasPosition(a);
+  const placedB = hasPosition(b);
+  if (placedA !== placedB) return placedA ? 1 : -1;
+  return (placedA ? a.position - b.position : 0) || byUpdatedDesc(a, b);
+};
+
+/**
+ * すべてのリストを一覧の並び（データ設計書 4.5 節）で返す。
+ * orderBy("position") は position のないリストを含めないので、全件を読んで並べる
+ */
 export async function listChecklists(): Promise<Checklist[]> {
-  const lists = await db.checklists.orderBy("position").toArray();
+  const lists = await db.checklists.toArray();
   return lists.sort(byPosition);
 }
 
 /**
  * 新しいリスト（新規作成、複製、読み込み）の position。全リストの最小値より 1 小さい値で、0 件なら 0（データ設計書 4.5 節）。
- * 書き込みと同じ rw トランザクションの中で呼び、並行に作っても値が重ならないようにする。ほかのリストは書き換えない
+ * 書き込みと同じ rw トランザクションの中で呼び、並行に作っても値が重ならないようにする。ほかのリストは書き換えない。
+ * 例外は position のないリストで、今の並びのまま値を振る（Issue #118）
  */
 async function topPosition(): Promise<number> {
-  const first = await db.checklists.orderBy("position").first();
-  return first === undefined ? 0 : first.position - 1;
+  const lists = await listChecklists();
+  const placed = lists.filter(hasPosition);
+  let top = placed.length > 0 ? Math.min(...placed.map((list) => list.position)) : 0;
+  // position のないリスト（先頭に並んでいる）に、今の並びのまま値を振る。新しいリストはさらにその上に置く（Issue #118）
+  const missing = lists.filter((list) => !hasPosition(list)).reverse();
+  for (const list of missing) {
+    top -= 1;
+    await db.checklists.update(list.id, { position: top });
+  }
+  return lists.length === 0 ? 0 : top - 1;
 }
 
 /** id のリストを返す。見つからなければ undefined（例外にしない） */
