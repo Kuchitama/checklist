@@ -73,6 +73,26 @@ test("スクロールした編集画面で、ボトムシートの「サブ項�
   await expect(page.getByRole("textbox", { name: "項目 7 のサブ項目 2" })).toHaveValue("");
 });
 
+test("スクロールした編集画面で、サブ項目のボトムシートの「1 段上げる」を指で押すと実行される", async ({
+  page,
+}) => {
+  await page.getByRole("textbox", { name: /タイトル/ }).fill("引っ越し準備");
+  for (let i = 1; i <= 8; i++) {
+    await page.getByRole("button", { name: "項目を追加" }).click();
+    await page.getByRole("textbox", { name: `項目 ${i}`, exact: true }).fill(`部屋 ${i}`);
+  }
+  await page.getByRole("button", { name: "項目 8 の操作", exact: true }).scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "項目 8 の操作", exact: true }).tap();
+  await tapWithJitter(page, "1 段下げる");
+  await expect(page.getByRole("textbox", { name: "項目 7 のサブ項目 1" })).toHaveValue("部屋 8");
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "項目 7 のサブ項目 1 の操作", exact: true }).tap();
+  await tapWithJitter(page, "1 段上げる");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "項目 8", exact: true })).toHaveValue("部屋 8");
+});
+
 /** 画面の右端を指で下へなぞる（ページを上へスクロールする操作）。なぞる前と後の scrollY を返す */
 async function swipeDown(page: Page): Promise<[number, number]> {
   const before = await page.evaluate(() => window.scrollY);
