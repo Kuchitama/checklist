@@ -93,6 +93,59 @@ test("スクロールした編集画面で、サブ項目のボトムシート�
   await expect(page.getByRole("textbox", { name: "項目 8", exact: true })).toHaveValue("部屋 8");
 });
 
+/** ボトムシートの項目を指で押し、(dx, dy) だけ 3 回に分けて動かしてから離す */
+async function tapMoving(page: Page, name: string, dx: number, dy: number): Promise<void> {
+  const button = page.getByRole("dialog").getByRole("button", { name });
+  await page.waitForTimeout(600);
+  const box = await button.boundingBox();
+  if (!box) throw new Error(`${name} が見えない`);
+  // 文字とアイコンの上（左寄せの項目の左側）を押す
+  const x = box.x + 30;
+  const y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let k = 1; k <= 3; k++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + (dx * k) / 3, y: y + (dy * k) / 3 }],
+    });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
+/** 項目 2 の「⋯」を開く（項目 1 と 2 がある新しいリスト） */
+async function openSecondItemMenu(page: Page): Promise<void> {
+  await page.getByRole("textbox", { name: /タイトル/ }).fill("引っ越し準備");
+  for (let i = 1; i <= 2; i++) {
+    await page.getByRole("button", { name: "項目を追加" }).click();
+    await page.getByRole("textbox", { name: `項目 ${i}`, exact: true }).fill(`部屋 ${i}`);
+  }
+  await page.getByRole("button", { name: "項目 2 の操作", exact: true }).tap();
+}
+
+test("ボトムシートの項目は、押している間に指がずれても、項目の中で離せば実行される（ブラウザのタップの判定に頼らない）", async ({
+  page,
+}) => {
+  await openSecondItemMenu(page);
+  // 横に 20px ずれると、ブラウザはタップと見なさず click を出さない（Chromium で確かめた。iOS ではもっと小さいずれで起きる）
+  await tapMoving(page, "1 段下げる", 20, 0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "項目 1 のサブ項目 1" })).toHaveValue("部屋 2");
+  // 1 回だけ実行される（後から click が届いても 2 回目は実行しない）
+  await expect(page.getByRole("textbox", { name: "項目 2", exact: true })).toHaveCount(0);
+});
+
+test("ボトムシートの項目の外まで指を動かして離すと、実行せずシートも閉じない", async ({ page }) => {
+  await openSecondItemMenu(page);
+  // 対照: 動かさずに押すと実行される経路は、上のテストと「1 段下げる」の既存のテストで確かめている
+  await tapMoving(page, "1 段下げる", 0, -80);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  // シートが開いている間は背後が読み上げの対象から外れるので、属性で引く
+  await expect(page.locator('input[aria-label="項目 2"]')).toHaveValue("部屋 2");
+});
+
 /** 画面の右端を指で下へなぞる（ページを上へスクロールする操作）。なぞる前と後の scrollY を返す */
 async function swipeDown(page: Page): Promise<[number, number]> {
   const before = await page.evaluate(() => window.scrollY);

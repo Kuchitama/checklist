@@ -1,9 +1,8 @@
 import { Ellipsis } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerTitle,
@@ -54,6 +53,10 @@ export function ActionMenu({ label = "操作メニュー", items }: Props) {
     event.preventDefault();
     run();
   };
+  // ボトムシートは 1 回開くごとに 1 つだけ選べる。指で離したときに実行した後、ブラウザが遅れて click も出すことがあるので、2 回目は捨てる
+  const chosen = useRef(false);
+  // 指で押しているボタンのポインター。押してから離すまでに描き直されても消えないよう ref に持つ
+  const pressing = useRef<number | null>(null);
   const trigger = (
     <Button variant="ghost" size="icon" aria-label={label}>
       <Ellipsis aria-hidden="true" />
@@ -85,15 +88,33 @@ export function ActionMenu({ label = "操作メニュー", items }: Props) {
     );
   }
 
+  const choose = (item?: ActionMenuItem) => {
+    if (chosen.current) return;
+    chosen.current = true;
+    // ボトムシートは閉じるとすぐにフォーカスの閉じ込めを解くので、操作はその場で実行し、トリガーへ戻さないだけにする。
+    // キャンセル（item なし）はトリガーへ戻す
+    handoff.current = item?.movesFocus ? () => undefined : null;
+    setOpen(false);
+    item?.onSelect();
+  };
+
   return (
     // repositionInputs を切ると、vaul の iOS 向けのスクロール処理（usePreventScroll）も止まる。
     // それは iOS のときだけ、シートを押している間にスクロールの固定を外して元の位置へ戻し、離すと先頭へ戻す。
     // ホーム画面アプリ（standalone）では body を固定しないのでページが実際に動き、指のわずかな移動が
     // 下へのスワイプと判定されてシートが閉じ、項目が実行されなかった（e2e/ios.spec.ts）。
     // シートに入力欄はないので入力欄の位置合わせは要らず、スクロールの固定は Radix の Dialog が行う
-    <Drawer open={open} onOpenChange={setOpen} repositionInputs={false}>
+    <Drawer
+      open={open}
+      onOpenChange={(next) => {
+        if (next) chosen.current = false;
+        setOpen(next);
+      }}
+      repositionInputs={false}
+    >
       <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-      <DrawerContent onCloseAutoFocus={onCloseAutoFocus}>
+      {/* touch-none: シートの上の指の動きでブラウザがスクロールなどを始めない（始めると pointercancel になり、離しても pointerup が来ない） */}
+      <DrawerContent className="touch-none" onCloseAutoFocus={onCloseAutoFocus}>
         <DrawerTitle className="sr-only">{label}</DrawerTitle>
         <DrawerDescription className="sr-only">操作を選んでください</DrawerDescription>
         <div className="flex flex-col gap-1 p-4">
@@ -104,24 +125,47 @@ export function ActionMenu({ label = "操作メニュー", items }: Props) {
               className={item.danger ? "justify-start text-destructive" : "justify-start"}
               // 開いたら最初の項目にフォーカスする（画面設計書 5.1 節）
               autoFocus={index === 0}
-              onClick={() => {
-                // ボトムシートは閉じるとすぐにフォーカスの閉じ込めを解くので、操作はその場で実行し、トリガーへ戻さないだけにする
-                handoff.current = item.movesFocus ? () => undefined : null;
-                setOpen(false);
-                item.onSelect();
-              }}
+              {...pressHandlers(pressing, () => choose(item))}
             >
               {item.icon}
               {item.label}
             </Button>
           ))}
-          <DrawerClose asChild>
-            <Button variant="outline" className="mt-2">
-              キャンセル
-            </Button>
-          </DrawerClose>
+          <Button variant="outline" className="mt-2" {...pressHandlers(pressing, () => choose())}>
+            キャンセル
+          </Button>
         </div>
       </DrawerContent>
     </Drawer>
   );
+}
+
+/**
+ * ボトムシートのボタンの押し方。マウスとキーボードは click で実行する。
+ * 指（タッチ・ペン）は、押したボタンの中で離したら実行する。ブラウザは押している間に指が少し動くとタップと見なさず
+ * click を出さない（Chromium では 20px、iOS ではもっと小さい）。iPhone のホーム画面アプリで文字やアイコンの上を押すと
+ * 反応しないことがあった（e2e/ios.spec.ts）。押し始めは vaul に渡さない（ボタンの上からはシートのドラッグを始めない）
+ */
+function pressHandlers(pressing: RefObject<number | null>, activate: () => void) {
+  return {
+    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      pressing.current = event.pointerType === "mouse" ? null : event.pointerId;
+    },
+    onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
+      if (pressing.current !== event.pointerId) return;
+      pressing.current = null;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const inside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom;
+      if (inside) activate();
+    },
+    onPointerCancel: () => {
+      pressing.current = null;
+    },
+    onClick: activate,
+  };
 }
