@@ -36,3 +36,30 @@ export async function backToIndex(page: Page): Promise<void> {
   await page.getByRole("link", { name: "戻る" }).click();
   await expect(page.getByRole("list", { name: "チェックリスト一覧" })).toBeVisible();
 }
+
+/**
+ * DB に保存された並び（position の昇順のタイトル）。並び替えの表示は保存の前にも変わる（楽観更新）ので、
+ * 保存の完了を待つときはこの値を待つ（docs/harness.md 5 章）
+ */
+export async function storedOrder(page: Page): Promise<string[]> {
+  return page.evaluate(
+    () =>
+      new Promise<string[]>((resolve, reject) => {
+        const request = indexedDB.open("checklist");
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const all = request.result.transaction("checklists").objectStore("checklists").getAll();
+          all.onsuccess = () => {
+            const lists = all.result as { title: string; position: number }[];
+            resolve(lists.sort((a, b) => a.position - b.position).map((list) => list.title));
+            request.result.close();
+          };
+        };
+      }),
+  );
+}
+
+/** 一覧のカードのタイトル（表示順） */
+export function cardTitles(page: Page) {
+  return page.getByRole("list", { name: "チェックリスト一覧" }).getByRole("heading", { level: 2 });
+}

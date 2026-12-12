@@ -25,3 +25,13 @@ db.version(2)
         for (const item of list.items) item.children ??= [];
       }),
   );
+
+// v3: 一覧の並び替え（M7）。position にインデックスを張り、既存のリストに今の並び（updatedAt の降順）のまま 0, 1, 2, … を振る。
+// 更新した直後に一覧の並びが変わって見えないようにするため。updatedAt は変えない（データ設計書 3.1 節）
+db.version(3)
+  .stores({ checklists: "id, updatedAt, position, *tags" })
+  .upgrade(async (tx) => {
+    const table = tx.table("checklists");
+    const lists: { id: string }[] = await table.orderBy("updatedAt").reverse().toArray();
+    await Promise.all(lists.map((list, index) => table.update(list.id, { position: index })));
+  });

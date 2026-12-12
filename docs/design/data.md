@@ -2,7 +2,7 @@
 
 - 作成日: 2026-10-22
 - ステータス: 確定（2026-10-25 レビュー完了）
-- 改訂: 2026-12-02 サブ項目（1 章、3 章、4 章、5 章、7 章。M6）。2026-12-03 5.3 節の手順 4（`upgradeV1`）、5.3.1 節の `children` の欄名と表示（Issue #88）
+- 改訂: 2026-12-02 サブ項目（1 章、3 章、4 章、5 章、7 章。M6）。2026-12-03 5.3 節の手順 4（`upgradeV1`）、5.3.1 節の `children` の欄名と表示（Issue #88）。2026-12-06 一覧の並び替え（1.2 節、3 章、4 章、新設 4.5 節、7 章。M7）。2026-12-11 `position` を持たないリストの扱い（3 章、4.5 節。Issue #118）
 - 関連文書: [要件定義書](../requirements.md)、[仕様書](../spec.md)（3 章、4 章、6 章）、[画面設計書](./screens.md)
 
 本書は仕様書 3 章（データモデル）、4 章（書き出し・読み込み）、6 章（ドメイン層 API）を、実装者がそのままコードに落とせる粒度まで確定する。仕様書と食い違う記述があれば仕様書を直してから本書を直す。
@@ -23,7 +23,8 @@
 | `tags` | `string[]` | 必須 | `[]` | 各要素 1〜30 文字。最大 20 個。重複なし | 各要素を `trim` し、空文字を除き、完全一致で重複を除く。入力順を保つ |
 | `items` | `ChecklistItem[]` | 必須 | `[]` | 項目とサブ項目を合わせて最大 500 件。`id` はサブ項目を含めてリスト内で一意 | 配列順をそのまま表示順とする |
 | `createdAt` | `string` | 必須 | 作成時刻 | ISO 8601、UTC、ミリ秒あり（`new Date().toISOString()`） | なし |
-| `updatedAt` | `string` | 必須 | 作成時刻 | 同上。`createdAt` 以上 | すべての書き込みで現在時刻に更新 |
+| `updatedAt` | `string` | 必須 | 作成時刻 | 同上。`createdAt` 以上 | すべての書き込みで現在時刻に更新。並び替え（`moveChecklist`）では変えない |
+| `position` | `number` | 必須 | 作成時点の最小値 − 1（リストが 0 件なら 0） | 整数（負も可）。リスト間で一意。連番でなくてよい | なし。値の振り方は 4.5 節 |
 
 項目数の上限 500 件は、性能要件 NFR-05（1 リスト 300 項目）に余裕を持たせた値。サブ項目も 1 件として数える（描画と保存の量はサブ項目でも変わらないため）。
 
@@ -122,7 +123,7 @@ export type ValidationIssue = {
 | 項目 | 値 |
 | --- | --- |
 | DB 名 | `checklist` |
-| 現在のバージョン | 2（M6 でサブ項目を追加） |
+| 現在のバージョン | 3（M6 でサブ項目、M7 で並び順を追加） |
 | テーブル | `checklists` |
 
 ```ts
@@ -147,14 +148,24 @@ db.version(2)
         for (const item of list.items) item.children ??= [];
       }),
   );
+
+// v3: 一覧の並び替え（M7）。position にインデックスを張り、既存のリストに今の並び（updatedAt の降順）のまま 0, 1, 2, … を振る
+db.version(3)
+  .stores({ checklists: "id, updatedAt, position, *tags" })
+  .upgrade(async (tx) => {
+    const table = tx.table("checklists");
+    const lists = await table.orderBy("updatedAt").reverse().toArray();
+    await Promise.all(lists.map((list, index) => table.update(list.id, { position: index })));
+  });
 ```
 
-`upgrade` では `updatedAt` を変えない（利用者の操作ではないため、一覧の並びを動かさない）。
+`upgrade` では `updatedAt` を変えない（利用者の操作ではないため）。v3 の `upgrade` で振る順は、M6 までの一覧の並び（`updatedAt` の降順）と同じにし、更新した直後に並びが変わって見えないようにする。
 
 | インデックス | 用途 |
 | --- | --- |
 | `id`（主キー） | 取得、更新、削除 |
-| `updatedAt` | 一覧の降順並び（`orderBy("updatedAt").reverse()`） |
+| `updatedAt` | v3 の `upgrade` で M6 までの並びを再現する。M7 からは一覧の並びに使わないが、インデックスは残す（消すとスキーマの変更が増えるだけで利点がない） |
+| `position` | 新しいリストの先頭の値（4.5 節）。一覧の読み出しには使わない。インデックスはキーを持たないレコードを含めないので、`position` のないリスト（4.5 節）が一覧から消える。一覧は全件を読んでメモリ上で並べる（Issue #118） |
 | `*tags`（マルチエントリ） | タグ一覧の取得（`orderBy("tags").uniqueKeys()`）。絞り込み自体はメモリ上で行う |
 
 `items` は `checklists` に埋め込み、独立したテーブルにしない（仕様書 3.2 節）。
@@ -162,8 +173,8 @@ db.version(2)
 ### 3.2 読み書きの規則
 
 - 書き込みはすべて `db.transaction("rw", db.checklists, ...)` の中で行い、読み取り→変更→書き込みを 1 トランザクションにする。`toggleItem` の連打で更新が失われないようにするため。
-- 書き込みの直前に必ず `updatedAt = now()` を設定する。
-- UI は `useLiveQuery` で購読し、書き込み後の再取得を自分では行わない。
+- 書き込みの直前に必ず `updatedAt = now()` を設定する。例外は並び替え（`moveChecklist`）で、`position` だけを書き、`updatedAt` は変えない（仕様書 3.3 節）。
+- UI は `useLiveQuery` で購読し、書き込み後の再取得を自分では行わない。例外は一覧の並び替えの楽観表示で、保存がすべて終わったら `listChecklists()` を 1 回読み直して DB の最終値へ合流させる（画面設計書 5.5 節の手順 4。別のタブが先に並びを変えていると、楽観表示の並びと購読値が一致しないまま固まるため）。表示はその後も購読値に戻す。
 
 ### 3.3 マイグレーション方針
 
@@ -186,18 +197,19 @@ db.version(2)
 
 | 関数 | 入力 | 前提条件 | 書き込む内容 | `updatedAt` | 失敗 |
 | --- | --- | --- | --- | --- | --- |
-| `listChecklists()` | なし | なし | なし | 変更なし | DB 読み取り失敗 |
+| `listChecklists()` | なし | なし | なし（4.5 節の順で返す） | 変更なし | DB 読み取り失敗 |
 | `getChecklist(id)` | `id` | なし | なし | 変更なし | 見つからなければ `undefined`（例外にしない） |
-| `createChecklist(input)` | `ChecklistInput` | 正規化・検証を通過 | 新規 `id`、各項目・サブ項目に新規 `id`、`checked=false`、`checkedAt=null`、`createdAt=updatedAt=now()` | `now()` | 検証エラー（`ValidationIssue[]`）、DB 書き込み失敗 |
-| `updateChecklist(id, input)` | `id`、`ChecklistInput` | リストが存在。正規化・検証を通過 | `title`/`description`/`tags` を置換。`items` は 4.1 節のマージ規則で置換。`createdAt` は保持 | `now()` | 見つからない（`ChecklistNotFoundError`）、検証エラー、DB 書き込み失敗 |
+| `createChecklist(input)` | `ChecklistInput` | 正規化・検証を通過 | 新規 `id`、各項目・サブ項目に新規 `id`、`checked=false`、`checkedAt=null`、`createdAt=updatedAt=now()`、`position` は 4.5 節の先頭の値 | `now()` | 検証エラー（`ValidationIssue[]`）、DB 書き込み失敗 |
+| `updateChecklist(id, input)` | `id`、`ChecklistInput` | リストが存在。正規化・検証を通過 | `title`/`description`/`tags` を置換。`items` は 4.1 節のマージ規則で置換。`createdAt` と `position` は保持 | `now()` | 見つからない（`ChecklistNotFoundError`）、検証エラー、DB 書き込み失敗 |
 | `deleteChecklist(id)` | `id` | なし | 該当ドキュメントを削除 | なし | 見つからなくても成功扱い（冪等） |
-| `duplicateChecklist(id)` | `id` | リストが存在 | 新規 `id`、タイトルは 4.2 節の規則、`description`/`tags` をコピー、各項目・サブ項目は親子関係を保ったまま新規 `id` で `checked=false`、`checkedAt=null`、`createdAt=updatedAt=now()` | `now()` | 見つからない、DB 書き込み失敗 |
+| `duplicateChecklist(id)` | `id` | リストが存在 | 新規 `id`、タイトルは 4.2 節の規則、`description`/`tags` をコピー、各項目・サブ項目は親子関係を保ったまま新規 `id` で `checked=false`、`checkedAt=null`、`createdAt=updatedAt=now()`、`position` は 4.5 節の先頭の値 | `now()` | 見つからない、DB 書き込み失敗 |
 | `toggleItem(listId, itemId, checked)` | `listId`、`itemId`（項目またはサブ項目）、`checked` | リストと項目が存在 | 4.4 節の規則 | `now()` | 見つからない、DB 書き込み失敗 |
 | `resetChecklist(id)` | `id` | リストが存在 | 全項目・全サブ項目を `checked=false`、`checkedAt=null` | `now()` | 見つからない、DB 書き込み失敗 |
 | `exportChecklist(id)` | `id` | リストが存在 | なし（5 章の `ExportFile` を返す） | 変更なし | 見つからない |
 | `parseImportFile(text)` | ファイル本文 | なし | なし（`Result<ExportFile, ImportError>` を返す） | 変更なし | 5.3 節の `ImportError` |
 | `importChecklist(file)` | `ExportFile` | `parseImportFile` を通過 | `createChecklist` と同じ | `now()` | 検証エラー、DB 書き込み失敗 |
-| `searchChecklists(query, tags)` | 検索語、タグ配列 | なし | なし | 変更なし | DB 読み取り失敗 |
+| `searchChecklists(query, tags)` | 検索語、タグ配列 | なし | なし（4.5 節の順で返す） | 変更なし | DB 読み取り失敗 |
+| `moveChecklist(id, toIndex)` | `id`、`toIndex`（0 始まり。動かした後の位置） | リストが存在 | 4.5 節の規則で `position` を振り直す。ほかの欄は変えない | 変更なし | 見つからない（`ChecklistNotFoundError`）、DB 書き込み失敗 |
 | `clearAllData()` | なし | なし | `checklists` を全削除し、`localStorage` の `checklist.settings` を削除 | なし | DB 書き込み失敗 |
 
 失敗の例外は `src/domain/errors.ts` に置く。「見つからない」は `ChecklistNotFoundError`、検証エラーは `ChecklistValidationError`（`issues: ValidationIssue[]`）。DB の例外はそのまま投げる。`NotFoundError` という名前は使わない。Dexie がトランザクション内で投げられた例外を名前で判定し、IndexedDB の同名の例外とみなして `DexieError` に包み直すため（2026-10-23 確認: Dexie 4.4.6 の実際の挙動）。
@@ -230,7 +242,7 @@ title  = trim(base) + suffix
 - 検索語とリストの `title`、各項目と各サブ項目の `title` を次の正規化後に比較する: `NFKC` 正規化 → 小文字化（`toLowerCase`）→ ひらがな化はしない。
 - 検索語を空白で分割し、すべての語を含むリストだけを返す（AND）。
 - `tags` 引数が空でなければ、指定タグをすべて持つリストに絞る（AND）。タグの比較は正規化せず完全一致。
-- 結果は `updatedAt` 降順。
+- 結果は 4.5 節の順（`position` の昇順）。絞り込んだ結果でも、一覧で並べた順のまま出す。
 
 ### 4.4 親子のチェック連動（要件 FR-25）
 
@@ -252,6 +264,23 @@ title  = trim(base) + suffix
 子を持つ項目の値は、引数の値どおりに子をそろえる。現在の値を反転するのではない（楽観更新の連打で、最後の呼び出しの値が最終値になるようにするため。3.2 節）。
 
 **進捗の数え方**（要件 FR-07）: `countProgress(items)` は、子を持たない項目と、すべてのサブ項目を数える。子を持つ項目自身は数えない。完了数はそのうち `checked` のもの。一覧のカードと詳細画面の両方でこの関数を使う。
+
+### 4.5 一覧の並び順（要件 FR-08）
+
+**並べ方**: `position` の昇順。同じ値が並ぶことは不変条件（1.2 節）で起きないが、壊れたデータでも順が揺れないよう、同じ値なら `updatedAt` の降順、さらに `id` の昇順で決める。`listChecklists` と `searchChecklists` はこの順で返す。
+
+**`position` を持たないリスト**（Issue #118）: Dexie 4 は宣言より新しい版の DB も開き直すので、M7 より前の版のタブ・窓が開いたままだと、v3 への移行の後も前の版のコードが `position` のないリストを書き込む（新規作成、複製、読み込み）。こうしたリストも一覧と検索に出し、先頭に `updatedAt` の降順で置く（前の版で作ったばかりのリストなので、作った版の並びでも先頭にある）。値は次に新しいリストを作るとき（下の「先頭の値」）か、`moveChecklist` のときに振る。読み出しでは書き込まない。
+
+**先頭の値**（新規作成、複製、読み込み）: 同じトランザクションの中で全リストの `position` の最小値を読み、その 1 小さい値にする。リストが 0 件なら `0`。ほかのリストは書き換えない（作るたびに全件を書き直さないため）。例外は `position` のないリストで、今の並び（先頭に `updatedAt` の降順）のまま、`position` の最小値の上に 1 ずつ小さい値を振り、新しいリストはさらにその 1 小さい値にする。値は負になってよい。
+
+**`moveChecklist(id, toIndex)`**:
+
+1. 1 つの `rw` トランザクションの中で、全リストを上の順で読む。`id` がなければ `ChecklistNotFoundError`。
+2. `toIndex` を `0` 以上 `件数 − 1` 以下に丸める（範囲外は端に置く。整数でなければ切り捨てる）。
+3. 並びから `id` を抜き、`toIndex` の位置に入れ直す。
+4. 新しい並びの先頭から `0, 1, 2, …` を振り、値が変わるリストだけ `position` を書き込む（`updatedAt` を含むほかの欄は変えない）。今の位置と同じ `toIndex` なら何も書かない。
+
+並び全体を振り直すのは、連番でなくなった値（先頭に足したリストの負の値、削除で空いた番号）を移動のたびに詰めるため。想定規模（NFR-05 のリスト 200 件）なら書き込みは 1 回のトランザクションで済む。`toIndex` は検索・絞り込みをしていない一覧での位置で、画面はその状態でしか呼ばない（画面設計書 3.1 節）。
 
 ## 5. 書き出しファイル
 
@@ -474,6 +503,7 @@ checklist-<safeTitle>-<YYYYMMDD>.json
 | `export-invalid-url.json` | `url: "ftp://example.com"` | `VALIDATION`、path `["checklist","items",0,"url"]` |
 | `export-invalid-date.json` | `dueDate: "2026-02-30"` | `VALIDATION` |
 | `db-v1.json` | バージョン 1 の DB 内容（`release-steps` を含む。項目は `children` を持たない） | v1 → v2 のマイグレーション（3.3 節） |
+| `db-v2.json` | バージョン 2 の DB 内容。リスト 3 件で `updatedAt` がすべて異なり、配列の順と `updatedAt` の降順が一致しない。`position` を持たない | v2 → v3 のマイグレーション（`updatedAt` の降順で `0, 1, 2` が振られ、`updatedAt` は変わらない） |
 
 `boundary-max` の 500 件リストは生成関数で作り、ファイルには置かない。
 

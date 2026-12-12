@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { backToIndex, chooseAction, createList } from "./helpers";
+import { backToIndex, cardTitles, chooseAction, createList, storedOrder } from "./helpers";
 
 /**
  * 要件定義書 3 章のユースケースを、ビルド済みの成果物と実ブラウザで通す（仕様書 10 章、Issue #68）。
@@ -293,4 +293,158 @@ test("US-8 / US-4 / US-5: サブ項目を持つリストを書き出して読み
   for (const name of ["台所", "寝室"]) {
     await expect(rooms.getByRole("checkbox", { name })).not.toBeChecked();
   }
+});
+
+test("US-9: 毎朝使う「朝のルーティン」を一覧の先頭に動かす。チェックしても、他のリストを編集しても、並べた順のまま", async ({
+  page,
+}) => {
+  const titles = cardTitles(page);
+  // 新しいリストは先頭に出る
+  await createList(page, "朝のルーティン", ["歯を磨く", "水を飲む"]);
+  await backToIndex(page);
+  await createList(page, "リリース手順", ["CI を確認"]);
+  await backToIndex(page);
+  await createList(page, "旅行の持ち物", ["充電器"]);
+  await backToIndex(page);
+  await expect(titles).toHaveText(["旅行の持ち物", "リリース手順", "朝のルーティン"]);
+
+  // カードのメニューの「上へ移動」で先頭へ（幅 360px ではボトムシート）
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("button", { name: "朝のルーティン の操作" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "上へ移動" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await expect(titles).toHaveText(["朝のルーティン", "旅行の持ち物", "リリース手順"]);
+  // 表示は保存の前に変わるので、DB の並びを待ってから開き直す
+  await expect
+    .poll(() => storedOrder(page))
+    .toEqual(["朝のルーティン", "旅行の持ち物", "リリース手順"]);
+  await page.reload();
+  await expect(titles).toHaveText(["朝のルーティン", "旅行の持ち物", "リリース手順"]);
+
+  // 項目をチェックしても並びは変わらない（更新日時は変わる）。先頭のリストだけでなく、
+  // 末尾のリストをチェックしても先頭へ上がらない
+  await page.getByRole("link", { name: "朝のルーティン" }).click();
+  await page.getByRole("checkbox", { name: "歯を磨く" }).check();
+  await expect(page.getByText("1 / 2")).toBeVisible();
+  await backToIndex(page);
+  await page.getByRole("link", { name: "リリース手順" }).click();
+  await page.getByRole("checkbox", { name: "CI を確認" }).check();
+  await expect(page.getByText("すべて完了")).toBeVisible();
+  await backToIndex(page);
+  await expect(titles).toHaveText(["朝のルーティン", "旅行の持ち物", "リリース手順"]);
+
+  // 他のリストを編集して保存しても並びは変わらない
+  await page.getByRole("link", { name: "旅行の持ち物" }).click();
+  await page.getByRole("link", { name: "編集" }).click();
+  await page.getByRole("button", { name: "項目を追加" }).click();
+  await page.getByRole("textbox", { name: "項目 2" }).fill("パスポート");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByText("0 / 2")).toBeVisible();
+  await backToIndex(page);
+  await expect(titles).toHaveText(["朝のルーティン", "旅行の持ち物", "リリース手順"]);
+  await page.reload();
+  await expect(titles).toHaveText(["朝のルーティン", "旅行の持ち物", "リリース手順"]);
+});
+
+test("US-9: キーボードでハンドルを Space → ↑ → Space と操作して並び替え、開き直しても保たれる", async ({
+  page,
+}) => {
+  const titles = cardTitles(page);
+  for (const title of ["朝のルーティン", "リリース手順", "旅行の持ち物"]) {
+    await createList(page, title, ["項目"]);
+    await backToIndex(page);
+  }
+  await expect(titles).toHaveText(["旅行の持ち物", "リリース手順", "朝のルーティン"]);
+
+  await page.getByRole("button", { name: "朝のルーティン を並び替え" }).focus();
+  await page.keyboard.press("Space");
+  const status = page.getByRole("status", { name: "リストの並び替え" });
+  await expect(status).toHaveText("リスト 3 を持ち上げました");
+  // dnd-kit は持ち上げた後のキー入力を setTimeout(0) で受け付け始める（読み上げはそれより前に出る）。
+  // 直後に押すと矢印キーが捨てられるので、ページの中で同じ setTimeout(0) を 1 回待ち、受け付けが始まってから押す
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  await page.keyboard.press("ArrowUp");
+  await expect(status).toHaveText("リスト 3 を 2 番目に移動しました");
+  await page.keyboard.press("Space");
+  await expect(status).toHaveText("リスト 3 を 2 番目に置きました");
+  await expect(titles).toHaveText(["旅行の持ち物", "朝のルーティン", "リリース手順"]);
+  await expect(page.getByRole("button", { name: "朝のルーティン を並び替え" })).toBeFocused();
+
+  await expect
+    .poll(() => storedOrder(page))
+    .toEqual(["旅行の持ち物", "朝のルーティン", "リリース手順"]);
+  await page.reload();
+  await expect(titles).toHaveText(["旅行の持ち物", "朝のルーティン", "リリース手順"]);
+});
+
+test("US-9: 検索中はハンドルと「⋯」を消して案内を出し、検索を消すと戻る", async ({ page }) => {
+  for (const title of ["朝のルーティン", "リリース手順"]) {
+    await createList(page, title, ["項目"]);
+    await backToIndex(page);
+  }
+  const handles = page.getByRole("button", { name: / を並び替え$/ });
+  const menus = page.getByRole("button", { name: / の操作$/ });
+  const hint = page.getByText("検索・絞り込み中は並び替えできません");
+  await expect(handles).toHaveCount(2);
+  await expect(menus).toHaveCount(2);
+  await expect(hint).toHaveCount(0);
+
+  await page.getByRole("searchbox").fill("朝");
+  await expect(cardTitles(page)).toHaveText(["朝のルーティン"]);
+  await expect(handles).toHaveCount(0);
+  await expect(menus).toHaveCount(0);
+  await expect(hint).toBeVisible();
+
+  await page.getByRole("searchbox").fill("");
+  await expect(cardTitles(page)).toHaveText(["リリース手順", "朝のルーティン"]);
+  await expect(handles).toHaveCount(2);
+  await expect(menus).toHaveCount(2);
+  await expect(hint).toHaveCount(0);
+});
+
+test("US-9: 複製したリストと読み込んだリストは先頭に出る", async ({ page }) => {
+  const titles = cardTitles(page);
+  for (const title of ["朝のルーティン", "リリース手順"]) {
+    await createList(page, title, ["項目"]);
+    await backToIndex(page);
+  }
+  await expect(titles).toHaveText(["リリース手順", "朝のルーティン"]);
+
+  // 先頭でないリストを複製する
+  await page.getByRole("link", { name: "朝のルーティン" }).click();
+  await chooseAction(page, "複製");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "朝のルーティン のコピー" }),
+  ).toBeVisible();
+  await backToIndex(page);
+  await expect(titles).toHaveText(["朝のルーティン のコピー", "リリース手順", "朝のルーティン"]);
+
+  await page.getByRole("link", { name: "読み込み" }).click();
+  await page.getByLabel("ファイルを選択").setInputFiles({
+    name: "export.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: "checklist-export",
+        version: 2,
+        exportedAt: "2026-12-01T03:00:00.000Z",
+        checklist: {
+          title: "旅行の持ち物",
+          description: "",
+          tags: [],
+          items: [{ title: "充電器", note: "", url: null, dueDate: null, children: [] }],
+        },
+      }),
+    ),
+  });
+  await page.getByRole("button", { name: "取り込む" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "旅行の持ち物" })).toBeVisible();
+  await backToIndex(page);
+  await expect(titles).toHaveText([
+    "旅行の持ち物",
+    "朝のルーティン のコピー",
+    "リリース手順",
+    "朝のルーティン",
+  ]);
 });

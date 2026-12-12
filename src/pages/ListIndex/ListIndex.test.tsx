@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/db";
-import { searchChecklists } from "@/domain/checklists";
+import { moveChecklist, searchChecklists } from "@/domain/checklists";
 import type { ChecklistItem } from "@/domain/types";
 import { makeChecklist, makeWithSubItems } from "@/test/fixtures";
 import { renderApp, renderWithRouter } from "@/test/render";
@@ -13,6 +13,13 @@ vi.mock("@/domain/checklists", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/domain/checklists")>();
   return { ...actual, searchChecklists: vi.fn(actual.searchChecklists) };
 });
+
+/** リンク（カードのタイトル）を含むカード（一覧の 1 行）。タグや進捗はリンクの外にある */
+const cardOf = (link: HTMLElement) => {
+  const card = link.closest("li");
+  if (!card) throw new Error("カードがない");
+  return card;
+};
 
 const item = (id: string, checked: boolean): ChecklistItem => ({
   id,
@@ -36,20 +43,42 @@ describe("ListIndex", () => {
     expect(await screen.findByText("まだチェックリストがありません")).toBeInTheDocument();
   });
 
-  it("保存済みリストのタイトルを updatedAt の降順で表示する", async () => {
+  it("保存済みリストのタイトルを並び順（position の昇順。updatedAt の順ではない）で表示する", async () => {
     await db.checklists.bulkPut([
-      makeChecklist({ id: "a", title: "朝のルーティン", updatedAt: "2026-10-01T00:00:00.000Z" }),
-      makeChecklist({ id: "b", title: "リリース手順", updatedAt: "2026-10-03T00:00:00.000Z" }),
-      makeChecklist({ id: "c", title: "旅行の持ち物", updatedAt: "2026-10-02T00:00:00.000Z" }),
+      makeChecklist({
+        id: "a",
+        title: "朝のルーティン",
+        position: 1,
+        updatedAt: "2026-10-01T00:00:00.000Z",
+      }),
+      makeChecklist({
+        id: "b",
+        title: "リリース手順",
+        position: 2,
+        updatedAt: "2026-10-03T00:00:00.000Z",
+      }),
+      makeChecklist({
+        id: "c",
+        title: "旅行の持ち物",
+        position: 0,
+        updatedAt: "2026-10-02T00:00:00.000Z",
+      }),
     ]);
 
     renderWithRouter(<ListIndex />);
 
     const list = await screen.findByRole("list", { name: "チェックリスト一覧" });
-    const titles = within(list)
-      .getAllByRole("heading", { level: 2 })
-      .map((h) => h.textContent);
-    expect(titles).toEqual(["リリース手順", "旅行の持ち物", "朝のルーティン"]);
+    const titles = () =>
+      within(list)
+        .getAllByRole("heading", { level: 2 })
+        .map((h) => h.textContent);
+    expect(titles()).toEqual(["旅行の持ち物", "朝のルーティン", "リリース手順"]);
+
+    // 並びを変えると（別のタブでの並び替えも）購読で表示が追従する
+    await moveChecklist("b", 0);
+    await waitFor(() =>
+      expect(titles()).toEqual(["リリース手順", "旅行の持ち物", "朝のルーティン"]),
+    );
   });
 
   it("リストが 0 件なら新規作成への導線を出し、右下の新規作成ボタンは出さない", async () => {
@@ -69,7 +98,7 @@ describe("ListIndex", () => {
     expect(screen.getByRole("link", { name: "新規作成" })).toHaveAttribute("href", "/lists/new");
   });
 
-  it("カードにタグ・進捗・更新日時を出し、カード全体を詳細へのリンクにする", async () => {
+  it("カードにタグ・進捗・更新日時を出し、タイトルを詳細へのリンクにする（リンクの ::after をカード全体に広げる）", async () => {
     await db.checklists.put(
       makeChecklist({
         id: "list-1",
@@ -82,9 +111,12 @@ describe("ListIndex", () => {
 
     renderWithRouter(<ListIndex />);
 
-    const card = await screen.findByRole("link", { name: /リリース手順/ });
-    expect(card).toHaveAttribute("href", "/lists/list-1");
-    const c = within(card);
+    const link = await screen.findByRole("link", { name: "リリース手順" });
+    expect(link).toHaveAttribute("href", "/lists/list-1");
+    // カード全体を覆う ::after（jsdom は描画しないので、クラスで確かめる。実ブラウザでの押下は E2E）
+    expect(link).toHaveClass("after:absolute", "after:-inset-px");
+    expect(link.closest("h2")).not.toBeNull();
+    const c = within(cardOf(link));
     expect(c.getByText("仕事")).toBeInTheDocument();
     expect(c.getByText("リリース")).toBeInTheDocument();
     expect(c.getByText("月次")).toBeInTheDocument();
@@ -103,7 +135,7 @@ describe("ListIndex", () => {
 
     renderWithRouter(<ListIndex />);
 
-    const card = await screen.findByRole("link", { name: /引っ越し準備/ });
+    const card = cardOf(await screen.findByRole("link", { name: "引っ越し準備" }));
     expect(within(card).getByText("2 / 5")).toBeInTheDocument();
     expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
   });
@@ -116,10 +148,10 @@ describe("ListIndex", () => {
 
     renderWithRouter(<ListIndex />);
 
-    const done = await screen.findByRole("link", { name: /完了済み/ });
+    const done = cardOf(await screen.findByRole("link", { name: "完了済み" }));
     expect(within(done).getByText("すべて完了")).toBeInTheDocument();
     expect(within(done).getByText("2 / 2")).toBeInTheDocument();
-    const empty = screen.getByRole("link", { name: /項目なし/ });
+    const empty = cardOf(screen.getByRole("link", { name: "項目なし" }));
     expect(within(empty).queryByText("すべて完了")).not.toBeInTheDocument();
     expect(within(empty).getByText("0 / 0")).toBeInTheDocument();
   });
@@ -146,14 +178,14 @@ describe("ListIndex のエラー状態", () => {
   it("読み取りに失敗したら案内と再試行ボタンを表示し、再試行で一覧を読み直す", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await db.checklists.put(makeChecklist({ id: "r", title: "再試行で見えるリスト" }));
-    const orderBy = vi.spyOn(db.checklists, "orderBy").mockImplementation(() => {
-      throw new Error("一時的な読み取り失敗");
-    });
+    const toArray = vi
+      .spyOn(db.checklists, "toArray")
+      .mockRejectedValue(new Error("一時的な読み取り失敗"));
 
     renderWithRouter(<ListIndex />);
 
     expect(await screen.findByText("リストを読み込めませんでした")).toBeInTheDocument();
-    orderBy.mockRestore();
+    toArray.mockRestore();
     await userEvent.click(screen.getByRole("button", { name: "再試行" }));
 
     expect(
@@ -163,11 +195,9 @@ describe("ListIndex のエラー状態", () => {
 
   it("DB を開けない環境では保存できない旨と対処を表示し、再試行ボタンは出さない", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(db.checklists, "orderBy").mockImplementation(() => {
-      const error = new Error("IndexedDB を開けません");
-      error.name = "OpenFailedError";
-      throw error;
-    });
+    const error = new Error("IndexedDB を開けません");
+    error.name = "OpenFailedError";
+    vi.spyOn(db.checklists, "toArray").mockRejectedValue(error);
 
     renderWithRouter(<ListIndex />);
 

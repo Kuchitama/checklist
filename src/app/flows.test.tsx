@@ -262,7 +262,10 @@ describe("ユースケースの通しテスト", () => {
     await user.click(screen.getByRole("link", { name: "戻る" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    const card = await screen.findByRole("link", { name: /旅行の持ち物/ });
+    // タグや進捗はタイトルのリンクの外、同じカード（一覧の 1 行）の中にある
+    const card = (await screen.findByRole("link", { name: "旅行の持ち物" })).closest(
+      "li",
+    ) as HTMLElement;
     expect(within(card).getByText("1 / 2")).toBeInTheDocument();
     expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
     expect(within(card).queryByText("すべて完了")).not.toBeInTheDocument();

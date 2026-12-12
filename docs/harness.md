@@ -11,7 +11,7 @@
 | 層 | 仕組み | 場所 | 導入 |
 | --- | --- | --- | --- |
 | H-1 検証 | `pnpm verify`（`biome ci` → `tsc --noEmit` → `vitest run` → `vite build`）が唯一の合格判定。CI も同じコマンドを呼ぶ | `package.json`、`.github/workflows/ci.yml` | M0 |
-| H-1 E2E | `pnpm verify:e2e`（Playwright、Chromium）。ビルドして `vite preview` に対して `e2e/` のシナリオ（US-1、US-4/5、US-6/7、オフライン、テーマ）を実行する。`verify` には含めず、CI で `verify` の後に別工程で実行し、失敗時は `playwright-report/` を保存する | `playwright.config.ts`、`e2e/`、`.github/workflows/ci.yml` | M5（Issue #68） |
+| H-1 E2E | `pnpm verify:e2e`（Playwright、Chromium）。ビルドして `vite preview` に対して `e2e/` のシナリオ（US-1、US-4/5、US-6/7、US-8、US-9、iOS のボトムシート、オフライン、テーマ、一覧のカードの押せる範囲）を実行する。`verify` には含めず、CI で `verify` の後に別工程で実行し、失敗時は `playwright-report/` を保存する | `playwright.config.ts`、`e2e/`、`.github/workflows/ci.yml` | M5（Issue #68） |
 | H-2 約束事 | 文書の優先順位、既定値、作業手順、レビュー対応の型、禁止事項 | `CLAUDE.md` | H |
 | H-3 Git フック | pre-commit で変更ファイルを Biome 整形、pre-push で `pnpm verify`。`pnpm install` 時の `prepare` で有効化 | `lefthook.yml` | H |
 | H-3 Claude Code フック | セッション開始時に `pnpm install --frozen-lockfile` で依存をロックファイルに同期（`prepare` で lefthook も有効化）。Bash の禁止コマンド（フックの迂回、テスト削除、main への force push、npm / npx / yarn）を拒否。編集後に Biome 整形 | `.claude/settings.json`、`.claude/hooks/` | H |
@@ -60,6 +60,8 @@
 現在値（2026-10-25、M5 完了時点）: `pnpm verify` 約 25〜28 秒（手元、テスト 335 件）、`pnpm verify:e2e` 約 21 秒（手元、7 件）、CI の `verify` ジョブ約 80〜90 秒（`playwright install` と E2E を含む）。M5 の Issue 6 件で人の差し戻し 0 回、自動レビューの指摘 11 件（スレッド）+ 2 件（要約のみ）、誤検知 0。7 件の PR すべてを CLAUDE.md 5 章 7 の条件でエージェントがマージした。集計と学びは `docs/retrospective-m5.md`。
 
 現在値（2026-12-03、M6 完了時点）: `pnpm verify` 約 30 秒（手元、テスト 459 件）、`pnpm verify:e2e` 約 22 秒（手元、11 件）、CI の `verify` ジョブ約 85〜115 秒（`playwright install` と E2E を含む）。M6 の Issue 5 件で人の差し戻し 0 回、自動レビューの指摘 5 件（うち 2 件は設計の PR #92）、誤検知 0。設計の PR はオーナーの確認で、実装の 5 件は CLAUDE.md 5 章 7 の条件でエージェントがマージした。集計と学びは `docs/retrospective-m6.md`。
+
+現在値（2026-12-09、M7 完了時点）: `pnpm verify` 約 23 秒（手元、テスト 526 件）、`pnpm verify:e2e` 約 22〜27 秒（手元、19 件）、CI の `verify` ジョブ約 90〜155 秒（`playwright install` と E2E を含む）。M7 の Issue 4 件で人の差し戻し 0 回、自動レビューの指摘 8 件（スレッド 6、本文 2。うち 4 件は設計の PR #108）、誤検知 0。設計の PR はオーナーの確認で、実装の 4 件は CLAUDE.md 5 章 7 の条件でエージェントがマージした。集計と学びは `docs/retrospective-m7.md`。
 
 ## 4. 完了条件（仕様書 12.2 節）と状態
 
@@ -118,6 +120,7 @@
 - Playwright のブラウザをダウンロードできない環境（ネットワークが閉じた開発用コンテナなど）では、`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` に既存の Chromium のパスを渡して `pnpm verify:e2e` を実行する（`playwright.config.ts` の `launchOptions.executablePath`）。Playwright が想定するより古い版でも主要なシナリオは動くが、CI では `playwright install --with-deps chromium` で揃えた版を使う。
 - Vitest のフェイクタイマー（`vi.useFakeTimers()`）の下では、Dexie / fake-indexeddb を使う購読（`useLiveQuery`）が完了せずテストがタイムアウトする（2026-10-25、PR #59 で確認）。時間の境界（デバウンスの 149ms / 150ms など）は、DB を触らない純粋なフックや関数の単体テストでフェイクタイマーにより確かめ、画面のテストは実時間で挙動だけを確かめる。
 - ライブラリが `useEffect` でマウントする要素（dnd-kit の操作説明 `aria-describedby` など）は、描画直後の判定では結び付いていないことがある（2026-10-25、PR #70 で確認。全テストの並列実行で負荷が高いと失敗した）。`waitFor` で待つ。ファイル単体で通っても、`pnpm verify`（全件の並列実行）で確かめる。
-- E2E で保存の完了を待ってから再読み込みするときは、最後の書き込みの後にだけ現れる値を待つ（2026-12-03、PR #97 で確認）。楽観更新の表示（チェック、「すべて完了」）は保存前にも出る。完了日時でも、`.first()` や件数を指定しない一致は最初の書き込みで満たされる。待ちが効いていることは、その値を出さないように実装を壊して、待ちで失敗することで確かめる。
+- E2E で保存の完了を待ってから再読み込みするときは、最後の書き込みの後にだけ現れる値を待つ（2026-12-03、PR #97 で確認）。楽観更新の表示（チェック、「すべて完了」）は保存前にも出る。完了日時でも、`.first()` や件数を指定しない一致は最初の書き込みで満たされる。待ちが効いていることは、その値を出さないように実装を壊して、待ちで失敗することで確かめる。並び替えの表示も保存の前に変わるので、DB の並び（`e2e/helpers.ts` の `storedOrder`）を待つ（2026-12-09、Issue #107）。
+- dnd-kit のキーボードでの並び替えは、Space で持ち上げた後のキー入力を `setTimeout(0)` で受け付け始める。読み上げ（「持ち上げました」）はそれより前に出るので、E2E で読み上げを待ってすぐ矢印キーを送ると捨てられる（2026-12-09、Issue #107 で確認。10 回中 9 回）。ページの中で `setTimeout(0)` を 1 回待ってから送る。人の操作の間隔では起きない。jsdom の単体テスト（user-event）では起きない。
 - 計測に使う headless Chromium（Playwright）では、CDP の `Input.synthesizeScrollGesture` でタッチのスクロールを送ってもページがスクロールしない（2026-12-04、PR #100 で確認）。タッチでなぞる操作は `Input.dispatchTouchEvent` で `touchStart` → `touchMove`（複数回）→ `touchEnd` を送る。iOS とホーム画面アプリは `addInitScript` で `navigator.platform`、`maxTouchPoints`、`matchMedia('(display-mode: standalone)')` を差し替えて装う（`e2e/ios.spec.ts`）。WebKit そのものの挙動（タップから click への変換など）は再現できないので、実機で確かめる。
 - Copilot のレビューには quota があり、再依頼が「insufficient remaining quota」で実行されないことがある（2026-10-25、PR #76 で確認）。指摘にすべて対応して解決済みにしてあり、追加の push が指摘への対応だけなら、CI の緑で CLAUDE.md 5 章 7 の条件を満たすとみなしてマージしてよい。それ以外の変更を含む push なら人のレビューを待つ。

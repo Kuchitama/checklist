@@ -16,8 +16,10 @@ export type Checklist = {
   items: ChecklistItem[];
   /** ISO 8601（UTC） */
   createdAt: string;
-  /** ISO 8601（UTC）。すべての書き込みで更新する */
+  /** ISO 8601（UTC）。すべての書き込みで更新する。ただし並び替え（position だけの変更）では更新しない */
   updatedAt: string;
+  /** 一覧の並び順（小さいほど上）。整数（負も可）。リスト間で一意。連番でなくてよい（データ設計書 4.5 節。M7） */
+  position: number;
 };
 
 export type ChecklistItem = {

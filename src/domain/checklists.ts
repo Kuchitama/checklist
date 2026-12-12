@@ -37,9 +37,53 @@ const freshSubItem = (item: ItemContent): ChecklistSubItem => ({
 const freshItem = (item: ItemContent & { children: ItemContent[] }): ChecklistItem =>
   syncParent({ ...freshSubItem(item), children: item.children.map(freshSubItem) });
 
-/** すべてのリストを updatedAt の降順で返す */
+/**
+ * position を持つか。M7 より前の版のタブが v3 への移行の後に作ったリストは持たない
+ * （Dexie 4 は宣言より新しい版の DB も開くため。データ設計書 4.5 節、Issue #118）
+ */
+const hasPosition = (list: Checklist) =>
+  typeof list.position === "number" && Number.isFinite(list.position);
+
+const byUpdatedDesc = (a: Checklist, b: Checklist) =>
+  a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0;
+
+/**
+ * 一覧の並び（データ設計書 4.5 節）。position の昇順。position のないリストは先頭に updatedAt の降順で置く。
+ * 同じ値は不変条件で起きないが、壊れたデータでも順が揺れないよう updatedAt の降順、さらに id の昇順で決める。
+ * id の昇順は比べない: toArray は主キー（id）の昇順で返し、sort は安定なので、そのまま残る
+ */
+const byPosition = (a: Checklist, b: Checklist) => {
+  const placedA = hasPosition(a);
+  const placedB = hasPosition(b);
+  if (placedA !== placedB) return placedA ? 1 : -1;
+  return (placedA ? a.position - b.position : 0) || byUpdatedDesc(a, b);
+};
+
+/**
+ * すべてのリストを一覧の並び（データ設計書 4.5 節）で返す。
+ * orderBy("position") は position のないリストを含めないので、全件を読んで並べる
+ */
 export async function listChecklists(): Promise<Checklist[]> {
-  return db.checklists.orderBy("updatedAt").reverse().toArray();
+  const lists = await db.checklists.toArray();
+  return lists.sort(byPosition);
+}
+
+/**
+ * 新しいリスト（新規作成、複製、読み込み）の position。全リストの最小値より 1 小さい値で、0 件なら 0（データ設計書 4.5 節）。
+ * 書き込みと同じ rw トランザクションの中で呼び、並行に作っても値が重ならないようにする。ほかのリストは書き換えない。
+ * 例外は position のないリストで、今の並びのまま値を振る（Issue #118）
+ */
+async function topPosition(): Promise<number> {
+  const lists = await listChecklists();
+  const placed = lists.filter(hasPosition);
+  let top = placed.length > 0 ? Math.min(...placed.map((list) => list.position)) : 0;
+  // position のないリスト（先頭に並んでいる）に、今の並びのまま値を振る。新しいリストはさらにその上に置く（Issue #118）
+  const missing = lists.filter((list) => !hasPosition(list)).reverse();
+  for (const list of missing) {
+    top -= 1;
+    await db.checklists.update(list.id, { position: top });
+  }
+  return lists.length === 0 ? 0 : top - 1;
 }
 
 /** id のリストを返す。見つからなければ undefined（例外にしない） */
@@ -57,19 +101,21 @@ export async function createChecklist(input: ChecklistInput): Promise<Checklist>
   if (issues.length > 0) throw new ChecklistValidationError(issues);
 
   const timestamp = now();
-  const checklist: Checklist = {
-    id: crypto.randomUUID(),
-    title: normalized.title,
-    description: normalized.description,
-    tags: normalized.tags,
-    items: normalized.items.map(freshItem),
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
-  await db.transaction("rw", db.checklists, async () => {
+  return db.transaction("rw", db.checklists, async () => {
+    const checklist: Checklist = {
+      id: crypto.randomUUID(),
+      title: normalized.title,
+      description: normalized.description,
+      tags: normalized.tags,
+      items: normalized.items.map(freshItem),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      // 新しいリストは一覧の先頭に置く（要件 FR-08）
+      position: await topPosition(),
+    };
     await db.checklists.add(checklist);
+    return checklist;
   });
-  return checklist;
 }
 
 /**
@@ -272,9 +318,39 @@ export async function duplicateChecklist(id: string): Promise<Checklist> {
       items: source.items.map(freshItem),
       createdAt: timestamp,
       updatedAt: timestamp,
+      // 元のリストの位置にかかわらず先頭に置く（要件 FR-08）
+      position: await topPosition(),
     };
     await db.checklists.add(copy);
     return copy;
+  });
+}
+
+/**
+ * リストを一覧の toIndex 番目（0 始まり。動かした後の位置）へ動かす（仕様書 6 章、データ設計書 4.5 節、要件 FR-08）。
+ * toIndex は 0 以上 件数 − 1 以下に丸め、整数でなければ切り捨てる。並び全体に 0, 1, 2, … を振り直し、
+ * 値が変わるリストの position だけを書く（updatedAt を含むほかの欄は変えない）。今の位置と同じなら何も書かない。
+ * 読み取りから書き込みまでを 1 トランザクションで行い、続けて呼ぶと呼んだ順に実行される（画面設計書 5.5 節）。
+ * リストがなければ ChecklistNotFoundError を投げる
+ */
+export async function moveChecklist(id: string, toIndex: number): Promise<void> {
+  await db.transaction("rw", db.checklists, async () => {
+    const lists = await listChecklists();
+    const moved = lists.find((list) => list.id === id);
+    if (!moved) throw new ChecklistNotFoundError(`リストがありません: ${id}`);
+    const from = lists.indexOf(moved);
+    const to = Math.min(Math.max(Math.floor(toIndex), 0), lists.length - 1);
+    // 動かないなら、連番でない値も振り直さない（書き込みを増やさない）
+    if (to === from) return;
+
+    const reordered = lists.filter((list) => list.id !== id);
+    reordered.splice(to, 0, moved);
+
+    await Promise.all(
+      reordered.flatMap((list, position) =>
+        list.position === position ? [] : [db.checklists.update(list.id, { position })],
+      ),
+    );
   });
 }
 
@@ -284,7 +360,7 @@ const forMatch = (s: string) => s.normalize("NFKC").toLowerCase();
 /**
  * 検索とタグ絞り込み（仕様書 5.1 節、データ設計書 4.3 節）。
  * 検索語を空白で分けた語をすべて、リスト名か項目名・サブ項目名に含むリスト（AND）。タグは完全一致ですべて持つもの（AND）。
- * updatedAt 降順。語もタグも空なら全件
+ * 一覧と同じ並び（position の昇順。4.5 節）。語もタグも空なら全件
  */
 export async function searchChecklists(query: string, tags: string[]): Promise<Checklist[]> {
   // NFKC で全角空白は半角空白になるので、\s で分けられる
