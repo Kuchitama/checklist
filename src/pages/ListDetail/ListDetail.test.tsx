@@ -92,15 +92,25 @@ describe("ListDetail", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
   });
 
-  it("進捗の横に「編集」を出し、編集画面へのリンクにする", async () => {
+  it("進捗の横に「リセット」を出し、「編集」は出さない（「編集」は操作メニューの先頭。Issue #127）", async () => {
     await db.checklists.put(makeChecklist({ id: "list", items: [makeItem({ id: "a" })] }));
 
     await openDetail();
 
-    expect(await screen.findByRole("link", { name: "編集" })).toHaveAttribute(
-      "href",
-      "/lists/list/edit",
-    );
+    expect(await screen.findByRole("button", { name: "リセット" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "編集" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "編集" })).not.toBeInTheDocument();
+  });
+
+  it("操作メニューの「編集」で編集画面へ進む", async () => {
+    await db.checklists.put(makeChecklist({ id: "list", items: [makeItem({ id: "a" })] }));
+    const { user, router } = await openDetail();
+
+    await user.click(await screen.findByRole("button", { name: "操作メニュー" }));
+    const sheet = await screen.findByRole("dialog", { name: "操作メニュー" });
+    await user.click(within(sheet).getByRole("button", { name: "編集" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/lists/list/edit"));
   });
 
   it("説明とタグが空なら出さない", async () => {
@@ -129,16 +139,17 @@ describe("ListDetail", () => {
     expect(screen.getByText("1 / 1")).toBeInTheDocument();
   });
 
-  it("項目 0 件なら 0 / 0 と案内を出す", async () => {
+  it("項目 0 件なら 0 / 0 と案内を出し、「リセット」は出さない（外すチェックがない）", async () => {
     await db.checklists.put(makeChecklist({ id: "list", items: [] }));
 
     await openDetail();
 
     expect(
-      await screen.findByText("項目がありません。編集から追加してください"),
+      await screen.findByText("項目がありません。操作メニューの「編集」から追加してください"),
     ).toBeInTheDocument();
     expect(screen.getByText("0 / 0")).toBeInTheDocument();
     expect(screen.queryByText("すべて完了")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "リセット" })).not.toBeInTheDocument();
   });
 
   it("行全体が label で包んだ checkbox になり、行を押すと切り替わる。Space でも切り替わる", async () => {
@@ -479,15 +490,16 @@ describe("ListDetail の操作メニュー", () => {
     await user.click(await screen.findByRole("button", { name: "操作メニュー" }));
   };
 
-  it("幅 640px 未満では、ヘッダー右の「操作メニュー」からボトムシートで「リセット」「削除」を出す", async () => {
+  it("幅 640px 未満では、ヘッダー右の「操作メニュー」からボトムシートで「編集」「削除」を出す。「リセット」は出さない", async () => {
     await seed();
     const { user } = await openDetail();
 
     await openMenu(user);
 
     const sheet = await screen.findByRole("dialog", { name: "操作メニュー" });
-    expect(within(sheet).getByRole("button", { name: "リセット" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "編集" })).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "削除" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "リセット" })).not.toBeInTheDocument();
     await user.click(within(sheet).getByRole("button", { name: "キャンセル" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "操作メニュー" })).not.toBeInTheDocument(),
@@ -503,17 +515,17 @@ describe("ListDetail の操作メニュー", () => {
     await openMenu(user);
 
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getByRole("menuitem", { name: "リセット" })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "編集" })).toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: "削除" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "操作メニュー" })).not.toBeInTheDocument();
   });
 
-  it("「リセット」は確認ダイアログを出し、確定すると全項目が未完了になって同じ画面に留まる", async () => {
+  it("進捗の横の「リセット」は確認ダイアログを出し、確定すると全項目が未完了になって同じ画面に留まる", async () => {
     await seed();
     const { user, router } = await openDetail();
-    await openMenu(user);
 
-    await user.click(await screen.findByRole("button", { name: "リセット" }));
+    const resetButton = await screen.findByRole("button", { name: "リセット" });
+    await user.click(resetButton);
 
     const dialog = await screen.findByRole("alertdialog", {
       name: "すべてのチェックを外しますか？",
@@ -535,13 +547,15 @@ describe("ListDetail の操作メニュー", () => {
     ]);
     expect(stored?.items.map((i) => i.title)).toEqual(["CI を確認", "タグを打つ"]);
     expect(router.state.location.pathname).toBe("/lists/list");
+    // 閉じた後はフォーカスを「リセット」ボタンへ戻す（画面設計書 8 章）
+    await waitFor(() => expect(resetButton).toHaveFocus());
   });
 
-  it("確認ダイアログは Esc でキャンセルでき、キャンセルでは何も変わらない", async () => {
+  it("確認ダイアログは Esc でキャンセルでき、キャンセルでは何も変わらない。フォーカスは「リセット」へ戻る", async () => {
     await seed();
     const { user } = await openDetail();
-    await openMenu(user);
-    await user.click(await screen.findByRole("button", { name: "リセット" }));
+    const resetButton = await screen.findByRole("button", { name: "リセット" });
+    await user.click(resetButton);
     await screen.findByRole("alertdialog");
 
     await user.keyboard("{Escape}");
@@ -550,6 +564,7 @@ describe("ListDetail の操作メニュー", () => {
     expect(resetChecklist).not.toHaveBeenCalled();
     expect((await db.checklists.get("list"))?.items[0]?.checked).toBe(true);
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
+    await waitFor(() => expect(resetButton).toHaveFocus());
   });
 
   it("「削除」は確認ダイアログを出し、確定するとリストを削除して一覧へ戻る", async () => {
@@ -598,7 +613,8 @@ describe("ListDetail の操作メニュー", () => {
     await seed();
     vi.mocked(fn).mockRejectedValueOnce(new DOMException("容量不足", "QuotaExceededError"));
     const { user, router } = await openDetail();
-    await openMenu(user);
+    // リセットは進捗の横のボタン、削除は操作メニューから
+    if (label === "削除") await openMenu(user);
     await user.click(await screen.findByRole("button", { name: label }));
     const dialog = await screen.findByRole("alertdialog");
 
@@ -671,7 +687,7 @@ describe("ListDetail の書き出し", () => {
     const labels = within(sheet)
       .getAllByRole("button")
       .map((b) => b.textContent?.trim());
-    expect(labels).toEqual(["リセット", "複製", "書き出し", "削除", "キャンセル"]);
+    expect(labels).toEqual(["編集", "複製", "書き出し", "削除", "キャンセル"]);
     await user.click(within(sheet).getByRole("button", { name: "書き出し" }));
 
     expect(await screen.findByText("ファイルを書き出しました")).toBeInTheDocument();
@@ -782,7 +798,7 @@ describe("ListDetail の複製", () => {
       within(sheet)
         .getAllByRole("button")
         .map((b) => b.textContent?.trim()),
-    ).toEqual(["リセット", "複製", "書き出し", "削除", "キャンセル"]);
+    ).toEqual(["編集", "複製", "書き出し", "削除", "キャンセル"]);
 
     await user.click(within(sheet).getByRole("button", { name: "複製" }));
 

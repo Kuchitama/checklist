@@ -24,7 +24,7 @@ test("US-1: 手順書を作り、全項目をチェックして「すべて完�
   await expect(page.getByText("すべて完了")).toBeVisible();
   await expect(page.getByText("3 / 3")).toBeVisible();
 
-  await chooseAction(page, "リセット");
+  await page.getByRole("button", { name: "リセット" }).click();
   const dialog = page.getByRole("alertdialog", { name: "すべてのチェックを外しますか？" });
   await dialog.getByRole("button", { name: "リセット" }).click();
 
@@ -104,7 +104,7 @@ test("US-6: 既存のリストを複製し、一部を変えた別バージョ�
   await expect(page.getByText("0 / 2")).toBeVisible();
 
   // 複製を編集しても元は変わらない
-  await page.getByRole("link", { name: "編集" }).click();
+  await chooseAction(page, "編集");
   await page.getByRole("textbox", { name: /タイトル/ }).fill("海外出張の持ち物");
   await page.getByRole("button", { name: "項目を追加" }).click();
   await page.getByRole("textbox", { name: "項目 3" }).fill("パスポート");
@@ -227,7 +227,7 @@ test("US-8: 「荷造り」の下に部屋ごとのサブ項目を置き、す�
   await parent.check();
   await page.getByRole("checkbox", { name: "鍵の返却" }).check();
   await expect(page.getByText("すべて完了")).toBeVisible();
-  await chooseAction(page, "リセット");
+  await page.getByRole("button", { name: "リセット" }).click();
   await page
     .getByRole("alertdialog", { name: "すべてのチェックを外しますか？" })
     .getByRole("button", { name: "リセット" })
@@ -243,7 +243,7 @@ test("US-8 / US-4 / US-5: サブ項目を持つリストを書き出して読み
   page,
 }) => {
   await createList(page, "引っ越し準備", ["荷造り", "鍵の返却"]);
-  await page.getByRole("link", { name: "編集" }).click();
+  await chooseAction(page, "編集");
   await expect(page.getByRole("heading", { level: 1, name: "リストを編集" })).toBeVisible();
   await chooseRowAction(page, "項目 1", "サブ項目を追加");
   await page.keyboard.type("台所");
@@ -336,7 +336,7 @@ test("US-9: 毎朝使う「朝のルーティン」を一覧の先頭に動か�
 
   // 他のリストを編集して保存しても並びは変わらない
   await page.getByRole("link", { name: "旅行の持ち物" }).click();
-  await page.getByRole("link", { name: "編集" }).click();
+  await chooseAction(page, "編集");
   await page.getByRole("button", { name: "項目を追加" }).click();
   await page.getByRole("textbox", { name: "項目 2" }).fill("パスポート");
   await page.getByRole("button", { name: "保存" }).click();

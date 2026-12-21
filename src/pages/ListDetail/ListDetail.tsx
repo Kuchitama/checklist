@@ -1,8 +1,8 @@
 import { cn } from "cn";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Copy, Download, ExternalLink, RotateCcw, Trash2 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Copy, Download, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { ActionMenu } from "@/components/ActionMenu";
 import { AppShell } from "@/components/AppShell";
@@ -58,6 +58,8 @@ function ListDetailContent({ id }: { id: string }) {
   const [confirming, setConfirming] = useState<"reset" | "delete" | null>(null);
   // 削除して一覧へ戻る途中は、購読が null を返しても「見つかりません」を出さない
   const [leaving, setLeaving] = useState(false);
+  // リセットの確認ダイアログを閉じたら、フォーカスを進捗の横の「リセット」へ戻す（画面設計書 3.2 節・8 章）
+  const resetButton = useRef<HTMLButtonElement>(null);
 
   const reset = async () => {
     setConfirming(null);
@@ -115,10 +117,9 @@ function ListDetailContent({ id }: { id: string }) {
           <ActionMenu
             items={[
               {
-                label: "リセット",
-                icon: <RotateCcw aria-hidden="true" />,
-                movesFocus: true,
-                onSelect: () => setConfirming("reset"),
+                label: "編集",
+                icon: <Pencil aria-hidden="true" />,
+                onSelect: () => navigate(`/lists/${id}/edit`),
               },
               {
                 label: "複製",
@@ -144,13 +145,20 @@ function ListDetailContent({ id }: { id: string }) {
     >
       {/* 読み込み中は本文を描画しない。IndexedDB の読み取りは 200ms 以内に終わる前提（画面設計書 2.1 節） */}
       {checklist === null && !leaving && <NotFoundState />}
-      {checklist && <ChecklistView checklist={checklist} />}
+      {checklist && (
+        <ChecklistView
+          checklist={checklist}
+          resetButton={resetButton}
+          onReset={() => setConfirming("reset")}
+        />
+      )}
       {/* 文言は画面設計書 5.2 節 */}
       <ConfirmDialog
         open={confirming === "reset"}
         title="すべてのチェックを外しますか？"
         message="完了日時も消えます。項目はそのまま残ります。"
         confirmLabel="リセット"
+        returnFocusTo={resetButton}
         onConfirm={reset}
         onCancel={() => setConfirming(null)}
       />
@@ -286,7 +294,15 @@ function parentState(
   };
 }
 
-function ChecklistView({ checklist }: { checklist: Checklist }) {
+function ChecklistView({
+  checklist,
+  resetButton,
+  onReset,
+}: {
+  checklist: Checklist;
+  resetButton: RefObject<HTMLButtonElement | null>;
+  onReset: () => void;
+}) {
   const { isChecked, toggle } = useOptimisticToggle(checklist);
   const today = useToday();
   // 子を持たない項目とサブ項目だけを数える（要件 FR-07、データ設計書 4.4 節）。楽観更新中の値で数える
@@ -315,13 +331,17 @@ function ChecklistView({ checklist }: { checklist: Checklist }) {
         <div className="min-w-0 flex-1">
           <ProgressBar done={done} total={total} />
         </div>
-        {/* 「編集」は進捗バーの右（画面設計書 3.2 節） */}
-        <Button asChild variant="outline">
-          <Link to={`/lists/${checklist.id}/edit`}>編集</Link>
-        </Button>
+        {/* 「リセット」は進捗バーの右。外すチェックのない 0 件では出さない（画面設計書 3.2 節。Issue #127） */}
+        {checklist.items.length > 0 && (
+          <Button ref={resetButton} variant="outline" onClick={onReset}>
+            リセット
+          </Button>
+        )}
       </div>
       {checklist.items.length === 0 ? (
-        <p className="text-muted-foreground">項目がありません。編集から追加してください</p>
+        <p className="text-muted-foreground">
+          項目がありません。操作メニューの「編集」から追加してください
+        </p>
       ) : (
         <ul aria-label="項目" className="flex flex-col divide-y border-y">
           {checklist.items.map((item) => {
