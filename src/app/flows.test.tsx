@@ -50,7 +50,6 @@ describe("ユースケースの通しテスト", () => {
       expect(stored?.items.every((i) => i.checked && i.checkedAt !== null)).toBe(true);
     });
 
-    await user.click(screen.getByRole("button", { name: "操作メニュー" }));
     await user.click(await screen.findByRole("button", { name: "リセット" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "すべてのチェックを外しますか？",
@@ -155,7 +154,8 @@ describe("ユースケースの通しテスト", () => {
     expect(router.state.location.pathname).not.toBe(`/lists/${source?.id}`);
 
     // 複製を編集して、タイトルと項目を変える
-    await user.click(screen.getByRole("link", { name: "編集" }));
+    await user.click(screen.getByRole("button", { name: "操作メニュー" }));
+    await user.click(await screen.findByRole("button", { name: "編集" }));
     await screen.findByRole("heading", { name: "リストを編集" });
     const title = screen.getByRole("textbox", { name: /タイトル/ });
     await user.clear(title);
