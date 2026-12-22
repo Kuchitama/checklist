@@ -146,9 +146,32 @@ test("ボトムシートの項目の外まで指を動かして離すと、実�
   await expect(page.locator('input[aria-label="項目 2"]')).toHaveValue("部屋 2");
 });
 
-/** 画面の右端を指で下へなぞる（ページを上へスクロールする操作）。なぞる前と後の scrollY を返す */
+/**
+ * スクロールが止まる（続く 10 フレームで scrollY が変わらない）まで待ち、その値を返す。
+ * 指を離した後も慣性でスクロールが続くので、決まった時間だけ待つと、負荷が高いときに止まる前の値を読む。
+ * 慣性が残ったまま位置を戻すと、戻した後も慣性で動く（Issue #121）
+ */
+async function settledScrollY(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let last = window.scrollY;
+        let still = 0;
+        const tick = () => {
+          const y = window.scrollY;
+          still = y === last ? still + 1 : 0;
+          last = y;
+          if (still >= 10) resolve(y);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}
+
+/** 画面の右端を指で下へなぞる（ページを上へスクロールする操作）。なぞる前と、スクロールが止まった後の scrollY を返す */
 async function swipeDown(page: Page): Promise<[number, number]> {
-  const before = await page.evaluate(() => window.scrollY);
+  const before = await settledScrollY(page);
   const cdp = await page.context().newCDPSession(page);
   // 項目の行（並び替えのつまみ）にかからない右端の余白をなぞる
   const x = 352;
@@ -161,8 +184,7 @@ async function swipeDown(page: Page): Promise<[number, number]> {
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();
-  await page.waitForTimeout(300);
-  return [before, await page.evaluate(() => window.scrollY)];
+  return [before, await settledScrollY(page)];
 }
 
 test("ボトムシートを開いている間は背後をタッチでスクロールしても動かず、キャンセルで閉じた後も元の位置のまま", async ({
@@ -179,6 +201,8 @@ test("ボトムシートを開いている間は背後をタッチでスクロ�
   expect(start).toBeGreaterThan(0);
   expect(scrolled).toBeLessThan(start);
   await page.evaluate((y) => window.scrollTo(0, y), start);
+  // 対照のなぞりの慣性が止まってから戻したので、戻した位置に留まる
+  expect(await settledScrollY(page)).toBe(start);
 
   await trigger.tap();
   await expect(page.getByRole("dialog")).toBeVisible();
