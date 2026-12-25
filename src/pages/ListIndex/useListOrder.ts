@@ -65,6 +65,9 @@ export function useListOrder(all: Checklist[] | undefined, deps: ListOrderDeps =
 
   useEffect(() => {
     if (order === null || all === undefined) return;
+    // 描画からこの effect が走るまでの間に次を動かしていたら（負荷が高いと、その間に次の操作のイベントが届く）、
+    // ここで見ている order と syncedFrom は古い。消すと次の楽観表示まで消えるので、次の描画の effect に任せる
+    if (orderRef.current !== order) return;
     const ids = all.map((c) => c.id);
     // 手順 6: id の集合が食い違ったら、保存中でも DB の並びを出す
     if (!sameSet(ids, order)) {
