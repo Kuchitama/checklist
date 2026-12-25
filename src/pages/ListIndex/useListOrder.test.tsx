@@ -359,7 +359,7 @@ describe("useListOrder（画面設計書 5.5 節）", () => {
     const fake = fakeDeps();
     const wrapper = ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>;
     const view = renderHook(
-      ({ all, next }: { all: Checklist[]; next?: [string, number] }) => {
+      ({ all, next }) => {
         const order = useListOrder(all, fake.deps);
         const delivered = useRef(all);
         useLayoutEffect(() => {
@@ -369,7 +369,13 @@ describe("useListOrder（画面設計書 5.5 節）", () => {
         });
         return order;
       },
-      { initialProps: { all: snapshot("abc") as Checklist[] }, wrapper },
+      {
+        initialProps: {
+          all: snapshot("abc") as Checklist[],
+          next: undefined as [string, number] | undefined,
+        },
+        wrapper,
+      },
     );
     const shown = () => (view.result.current.shown ?? []).map((c) => c.id).join("");
 
@@ -394,7 +400,7 @@ describe("useListOrder（画面設計書 5.5 節）", () => {
     await flush();
     fake.reloads[1]?.resolve(snapshot("cab"));
     await flush();
-    view.rerender({ all: snapshot("cab") });
+    view.rerender({ all: snapshot("cab"), next: undefined });
     expect(shown()).toBe("cab");
   });
 
