@@ -556,10 +556,10 @@ iOS のホーム画面アプリ（standalone）で使う部品を足すときは
 
 参考: `.claude/skills/explain-diff-html/SKILL.md`、`.claude/skills/explain-diff-html/LICENSE`
 
-コード変更（差分、ブランチ、PR）の説明を、背景・直感・コード・5 問の小テストの 1 枚の HTML にまとめるスキル。出典は geoffreylitt の公開 Gist（a29df1b5f9865506e8952488eac3d524、版 126e7fe、2026-10-27 取得）。このリポジトリでは日本語に訳し、出力を日本語にし、外部の資源を読み込まない指示を加え、置き場所を `public/explain-diff/` に変えた。MIT ライセンスに沿って扱い、著作権表示と許諾表示を同じディレクトリの `LICENSE` に置いている。
+コード変更（差分、ブランチ、PR）の説明を、背景・直感・コード・5 問の小テストの 1 枚の HTML にまとめるスキル。出典は geoffreylitt の公開 Gist（a29df1b5f9865506e8952488eac3d524、版 126e7fe、2026-10-27 取得）。このリポジトリでは日本語に訳し、出力を日本語にし、外部の資源を読み込まない指示を加え、置き場所を `public/explain-diff/` に変えた。Gist にはライセンスの記載がない。このリポジトリでは、オーナーの判断で MIT ライセンスに沿って扱い、著作権表示と許諾表示を同じディレクトリの `LICENSE` に置いている（`docs/harness.md` 1 章）。これはこのリポジトリのオーナーの判断で、元の著作者による許諾を確かめたものではない。他のプロジェクトで複製・翻訳して入れるかは、そのプロジェクトで判断する。
 
 ```text
-.claude/skills/explain-diff-html/SKILL.md を作ってほしい。出典の公開 Gist（geoffreylitt、explain-diff-html.md）を読み、出典・版・取得日とライセンスの扱いを SKILL.md の末尾と LICENSE に書く。そのうえで、このプロジェクト向けに次を変える。
+.claude/skills/explain-diff-html/SKILL.md を作ってほしい。出典の公開 Gist（geoffreylitt、explain-diff-html.md）を読み、まずライセンスと利用条件を確かめる。Gist にライセンスの記載がなく、元の著作者による許諾も確かめられないときは、複製・翻訳での導入を保留し、<オーナー> に判断を仰ぐ（許諾を取る、出典を参考に自分で書き起こす、入れない、のどれにするか）。導入すると決まったら、出典・版・取得日と、ライセンスの扱いとその根拠（記載か、許諾か、オーナーの判断か）を SKILL.md の末尾と LICENSE に書く。そのうえで、このプロジェクト向けに次を変える。
 
 - フロントマター: name: explain-diff-html、description: コード変更（差分、ブランチ、PR）の詳しい説明を頼まれたときに使う。<言語> の説明を 1 枚の HTML にまとめる。
 - 構成: 背景（初学者向けの深い背景と、変更に直接関係する狭い背景）、直感（小さな例のデータと図）、コード（理解しやすい単位と順序）、小テスト（中程度の難しさの 5 問、押すと正誤と理由が出る多肢選択）。
@@ -608,7 +608,7 @@ iOS のホーム画面アプリ（standalone）で使う部品を足すときは
 | `docs/harness.md` | ハーネスの構成、作業ループ、計測、完了条件、既知の制約 |
 | `docs/security.md` | 秘密情報・個人情報の取り扱い |
 | `.claude/settings.json`、`.claude/hooks/*.mjs` | Claude Code のフックと許可リスト |
-| `.claude/skills/explain-diff-html/` | 変更の説明のスキル（LICENSE ごと写す） |
+| `.claude/skills/explain-diff-html/` | 変更の説明のスキル（写す前に 6.2 節のライセンスの扱いを読む） |
 | `lefthook.yml`、`pnpm-workspace.yaml` | Git フック、cooldown |
 | `.github/ISSUE_TEMPLATE/task.yml`、`.github/pull_request_template.md` | 作業単位 |
 | `.github/workflows/ci.yml`、`deploy.yml`、`secret-scan.yml`、`.github/dependabot.yml`、`.gitleaks.toml` | CI、デプロイ、秘密情報の検査、依存更新 |
