@@ -477,7 +477,9 @@ jobs:
 
 ### 7.8 H-4 秘密情報と個人情報
 
-**`.github/workflows/secret-scan.yml`**（pull_request と push では変更範囲だけを、毎日と手動実行では全履歴を最新のルールで検査する。ブランチ保護の必須チェックにする）:
+**`.github/workflows/secret-scan.yml`**（pull_request と push では変更範囲だけを、毎日と手動実行では全履歴を最新のルールで検査する。ブランチ保護の必須チェックにする）。
+
+この例は、個人アカウントが持つリポジトリ向け。gitleaks-action v3 は、Organization が持つリポジトリでは `GITLEAKS_LICENSE`（gitleaks.io で取得し、リポジトリか Organization の Secret に置く）が必須で、ないと必須チェックが通らない。ライセンスの検証では、リポジトリ名と owner が外部のライセンス検証サービスに送られる（2026-12-25 確認: [gitleaks-action v3 の README](https://github.com/gitleaks/gitleaks-action/blob/v3/README.md)）。Organization のリポジトリでは、ライセンスを取得して設定するか、gitleaks の CLI をワークフローで直接実行するなどの別の検査方法にするかを、利用条件を確かめたうえで〈オーナー〉と決めること。
 
 ```yaml
 name: Secret scan
