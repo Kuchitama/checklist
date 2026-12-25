@@ -3,7 +3,7 @@
  * 購読値（all）の更新の順序を、テストから一つずつ進めて確かめる
  */
 import { act, renderHook } from "@testing-library/react";
-import { type ReactNode, StrictMode } from "react";
+import { type ReactNode, StrictMode, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Checklist } from "@/domain/types";
@@ -350,6 +350,52 @@ describe("useListOrder（画面設計書 5.5 節）", () => {
     expect(t.shown()).toBe("dabc");
     t.deliver("abcd");
     expect(t.shown()).toBe("abcd");
+  });
+
+  it("購読値が届いた描画の effect が走る前に次を動かしても、その effect が次の並びを消さない", async () => {
+    // 負荷が高いと、購読値が届いた描画の effect（購読値に戻す判定）が走る前に、次の操作のイベントが届く。
+    // その effect は古い order と syncedFrom を見て判定するので、そのまま消すと次の楽観表示まで消える（Issue #131）。
+    // ここでは購読値が届いた描画の useLayoutEffect（effect より先に走る）で次を動かして、その順序を作る
+    const fake = fakeDeps();
+    const wrapper = ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>;
+    const view = renderHook(
+      ({ all, next }: { all: Checklist[]; next?: [string, number] }) => {
+        const order = useListOrder(all, fake.deps);
+        const delivered = useRef(all);
+        useLayoutEffect(() => {
+          if (delivered.current === all) return;
+          delivered.current = all;
+          if (next) order.move(...next);
+        });
+        return order;
+      },
+      { initialProps: { all: snapshot("abc") as Checklist[] }, wrapper },
+    );
+    const shown = () => (view.result.current.shown ?? []).map((c) => c.id).join("");
+
+    // 1 回目: c を 2 番目へ。保存と読み直しが終わり、購読値はまだ届いていない（読み直しの結果で表示している）
+    act(() => view.result.current.move("c", 1));
+    fake.moves[0]?.d.resolve();
+    await flush();
+    fake.reloads[0]?.resolve(snapshot("acb"));
+    await flush();
+    expect(shown()).toBe("acb");
+
+    // 1 回目の購読値が届いた描画で、effect より先に c を先頭へ動かす
+    view.rerender({ all: snapshot("acb"), next: ["c", 0] });
+    expect(shown()).toBe("cab");
+    expect(fake.moves.map((m) => m.args)).toEqual([
+      ["c", 1],
+      ["c", 0],
+    ]);
+
+    // 2 回目の保存と読み直しが終われば、DB の並びに合流する
+    fake.moves[1]?.d.resolve();
+    await flush();
+    fake.reloads[1]?.resolve(snapshot("cab"));
+    await flush();
+    view.rerender({ all: snapshot("cab") });
+    expect(shown()).toBe("cab");
   });
 
   it("並び替えていなければ購読値をそのまま出す。購読値が読み込み中なら undefined", () => {
