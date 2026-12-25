@@ -155,7 +155,7 @@
 
 ## 6. M0: 雛形と配布（ステップ 4）
 
-1. 〈技術スタック〉の空のアプリを作る。〈ランタイム〉の版を固定するファイルを置く。
+1. 〈技術スタック〉の空のアプリを作る。〈ランタイム〉の版を固定するファイルを置く。〈パッケージマネージャ〉の版も、採用する版を一次情報で確かめてから固定する（pnpm なら `package.json` の `"packageManager": "pnpm@<版>"`）。7.7 節の CI の `pnpm/action-setup` は版を省略していて、この指定から版を読むので、ないと失敗する。
 2. 〈検証コマンド〉を作る。中身は lint → 型検査 → 単体テスト → ビルドの直列実行。
 3. CI（GitHub Actions）で、`install --frozen-lockfile` → 〈検証コマンド〉を走らせる（7.7 節の `ci.yml`）。
 4. 〈配布先〉へのデプロイのワークフローを作る。GitHub Pages のサブパスに置くなら、ビルドに `--base=/<リポジトリ名>/` を渡す。パスでルーティングすると 404 になるので、hash のルーティング（React Router なら `createHashRouter`）を使う。
@@ -461,7 +461,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@v6   # 版は package.json の packageManager から読む（6 章）
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
