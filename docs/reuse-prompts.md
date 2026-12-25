@@ -422,7 +422,7 @@ PR のレビューには次の型で対応してほしい。
 4. workbox: globPatterns は ["**/*.{js,css,html,svg,png}"]、cleanupOutdatedCaches: true。アプリの一部ではない静的ページ（変更の説明など）は globIgnores と navigateFallbackDenylist で外す。
 5. 開発サーバーでは SW を登録しない（devOptions.enabled: false）。開発中に古い SW が残って混乱するため。
 6. index.html: viewport に viewport-fit=cover、theme-color をライトとダークの 2 つ（media="(prefers-color-scheme: …)"）、favicon の SVG、apple-touch-icon（180px、角丸なし。iOS が丸める）。
-7. アイコンは依存を増やさず node のスクリプト（scripts/icons.mjs）で favicon と同じ図柄の PNG を生成する。maskable は全面を塗り、図柄は中央 80% に収める。
+7. アイコンは依存を増やさず node のスクリプト（scripts/icons.mjs）で favicon と同じ図柄の PNG を生成する。maskable は全面を塗り、重要な図柄は中央の「直径が短辺の 80% の円」（maskable の安全領域）に収める。中央 80% の四角に収めるだけでは、四角の角が円の外に出て、丸いマスクで欠ける。
 8. GitHub Pages では、パスのルーティングは 404 になるので hash のルーティングを使う（react-router なら createHashRouter。useBlocker などデータルーター専用の API も使える）。デプロイでは build --base=/<リポジトリ名>/ を渡す。
 9. E2E（Playwright）で確かめる: オフラインで再読み込みしても起動する、更新の通知が出て「再読み込み」で新しい版になる、SW の対象外のページがプリキャッシュされない。
 ```
